@@ -1,3 +1,5 @@
 ﻿/build/
 /exec/
 /_vendor/
+/_ci/
+/dist/

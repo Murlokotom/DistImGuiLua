@@ -518,7 +518,7 @@ const char* PluginManifest()
 #else
         const char* compiler = "unknown";
 #endif
-        distimgui::sdk::Manifest m("lua", "DistImGuiLua sandboxed Lua", "0.1.0", compiler);
+        distimgui::sdk::Manifest m("lua", "DistImGuiLua sandboxed Lua", "2.1.0", compiler);
         m.services(6, 6)
             .capability("widgets", "false")
             .widget("lua", "LoadString", "str,str", 2, 2, "bool", "Load and compile a script from a string")
@@ -600,7 +600,7 @@ const distimgui_plugin_export kExport = {
     6u,
     "lua",
     "DistImGuiLua sandboxed Lua",
-    "0.1.0",
+    "2.1.0",
 #if defined(__clang__)
     "clang " __clang_version__,
 #elif defined(__GNUC__)
