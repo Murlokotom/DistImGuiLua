@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(DistImgui CONFIG)
+
+set(DistImGuiLua_INCLUDE_DIR "${PACKAGE_PREFIX_DIR}/include")
+set(DistImGuiLua_STATIC @STATIC@)
+set(DistImGuiLua_SHARED @SHARED@)
+set(DistImGuiLua_IPLUGIN @IPLUGIN@)
+
+include("${CMAKE_CURRENT_LIST_DIR}/DistImGuiLuaTargets.cmake")
+check_required_components(DistImGuiLua)

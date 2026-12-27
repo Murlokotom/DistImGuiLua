@@ -1,0 +1,276 @@
+// DistImGuiLua smoke/sandbox test, built once per plugin mode.
+
+#include "distimgui_lua/lua.hpp"
+
+#include "imgui.h"
+
+#include "dist/distimgui_renderer_null.h"
+#include "host/distimgui_host.h"
+#include "host/distimgui_host_services.h"
+#include "host/distimgui_plugin.h"
+#include "loader/distimgui_loader.h"
+#include "renderer/distimgui_renderer_caps.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#if defined(LUA_TEST_IPLUGIN)
+#include "sdk/distimgui_client.hpp"
+#endif
+
+namespace
+{
+int g_failures = 0;
+std::string g_log;
+
+#define CHECK(condition, what)                                                   \
+    do                                                                           \
+    {                                                                            \
+        if (!(condition))                                                        \
+        {                                                                        \
+            std::fprintf(stderr, "FAIL %s (%s:%d)\n", what, __FILE__, __LINE__); \
+            g_failures++;                                                        \
+        }                                                                        \
+    } while (0)
+
+void LogCallback(void*, int level, const char* text)
+{
+    if (level >= 1 && text != nullptr)
+    {
+        g_log += text;
+        g_log += "\n";
+    }
+}
+
+void RunScriptFrame(const char* id)
+{
+    distimgui_null_new_frame();
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(10.0f, 10.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(800.0f, 600.0f), ImGuiCond_Always);
+    ImGui::Begin("host");
+    CHECK(DistImGuiLua::ExecScript(id), "script executes inside a frame");
+    if (!DistImGuiLua::LastError().empty())
+    {
+        std::fprintf(stderr, "script error: %s\n", DistImGuiLua::LastError().c_str());
+    }
+    ImGui::End();
+    ImGui::Render();
+    distimgui_null_render_draw_data(ImGui::GetDrawData());
+    distimgui_host_services_poll();
+}
+
+void WriteFile(const std::filesystem::path& path, const std::string& text)
+{
+    std::ofstream file(path, std::ios::binary);
+    file << text;
+}
+}  // namespace
+
+int main(int argc, char** argv)
+{
+#if defined(LUA_TEST_IPLUGIN)
+    if (argc < 3)
+    {
+        std::fprintf(stderr, "usage: lua_smoke_iplugin <plugin> <fixture-plugin>\n");
+        return 2;
+    }
+    const char* plugin_path = argv[1];
+    const char* fixture_path = argv[2];
+#else
+    if (argc < 2)
+    {
+        std::fprintf(stderr, "usage: lua_smoke_<mode> <fixture-plugin>\n");
+        return 2;
+    }
+    const char* fixture_path = argv[1];
+#endif
+
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = ImVec2(800.0f, 600.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+    io.Fonts->AddFontDefault();
+    io.AddMousePosEvent(-3.402823466e+38F, -3.402823466e+38F);
+    distimgui_null_init();
+    distimgui_render_caps caps = {};
+    CHECK(distimgui_renderer_caps(&caps) == 0, "null renderer caps");
+    distimgui_host_services_set_render_caps(&caps);
+
+#if defined(LUA_TEST_IPLUGIN)
+    distimgui_plugin_handle* plugin = distimgui_loader_plugin_open(plugin_path);
+    CHECK(plugin != nullptr, distimgui_loader_error());
+    if (plugin == nullptr)
+    {
+        return 1;
+    }
+    const char* reason = nullptr;
+    CHECK(distimgui_loader_plugin_init(plugin, distimgui_host_services_instance(), &reason) == DISTIMGUI_PLUGIN_OK,
+          reason != nullptr ? reason : "plugin init");
+#endif
+    CHECK(DistImGuiLua::Available(), "DistImGuiLua is available");
+    CHECK(DistImGuiLua::Initialize(), "DistImGuiLua initialize");
+    DistImGuiLua::SetLogCallback(&LogCallback, nullptr);
+
+    // Temporary trusted tree.
+    std::error_code ec;
+    const std::filesystem::path temp = std::filesystem::temp_directory_path(ec) / "distimgui_lua_smoke";
+    std::filesystem::remove_all(temp, ec);
+    const std::filesystem::path trusted = temp / "scripts";
+    const std::filesystem::path outside = temp / "outside";
+    std::filesystem::create_directories(trusted, ec);
+    std::filesystem::create_directories(outside, ec);
+    WriteFile(trusted / "ok.lua", "result = 123\n");
+    WriteFile(outside / "outside.lua", "result = 999\n");
+    WriteFile(trusted / "mymod.lua", "return { value = 42 }\n");
+    DistImGuiLua::ClearTrustedPaths();
+    DistImGuiLua::SetRootPath(trusted.string().c_str());
+    CHECK(DistImGuiLua::AddTrustedPath(trusted.string().c_str()), "trusted path added");
+
+    // 1. String load and print.
+    g_log.clear();
+    CHECK(DistImGuiLua::LoadString("print", "print('hello', 42)"), "LoadString print");
+    CHECK(DistImGuiLua::ExecScript("print"), "ExecScript print");
+    CHECK(g_log.find("hello") != std::string::npos && g_log.find("42") != std::string::npos, "print reaches host log");
+
+    // 2. Basic ImGui API and tables.
+    const char* ui_script = "imgui.Begin('Lua window')\n"
+                            "if imgui.Button('Click') then end\n"
+                            "imgui.Text('hello %d', 7)\n"
+                            "local changed, value = imgui.SliderFloat('slider', 0.5, 0.0, 1.0)\n"
+                            "local cchanged, index = imgui.Combo('combo', 0, {'a', 'b'})\n"
+                            "local ichanged, text = imgui.InputText('text', 'abc')\n"
+                            "local cbchanged, checked = imgui.Checkbox('check', true)\n"
+                            "if imgui.BeginTable('table', 2, imgui.TableFlags_Borders | imgui.TableFlags_RowBg) then\n"
+                            "  imgui.TableSetupColumn('A')\n"
+                            "  imgui.TableSetupColumn('B')\n"
+                            "  imgui.TableHeadersRow()\n"
+                            "  imgui.TableNextRow()\n"
+                            "  imgui.TableNextColumn()\n"
+                            "  imgui.Text('x')\n"
+                            "  imgui.TableNextColumn()\n"
+                            "  imgui.Text('y')\n"
+                            "  imgui.EndTable()\n"
+                            "end\n"
+                            "imgui.End()\n";
+    CHECK(DistImGuiLua::LoadString("ui", ui_script), "LoadString ui");
+    RunScriptFrame("ui");
+    CHECK(DistImGuiLua::LastError().empty(), "ui script has no errors");
+
+    // 3. Sandbox library restrictions.
+    const char* restrictions = "assert(io == nil and os.execute == nil and os.remove == nil and os.rename == nil)\n"
+                               "assert(debug == nil and package == nil and ffi == nil and jit == nil)\n"
+                               "assert(load == nil and loadstring == nil and setmetatable == nil and getmetatable == nil)\n"
+                               "assert(rawget == nil and rawset == nil and rawequal == nil and collectgarbage == nil)\n"
+                               "assert(string.dump == nil and math.random == nil and math.randomseed == nil)\n"
+                               "assert(type(os.time()) == 'number')\n"
+                               "local f, e = loadfile('ok.lua')\n"
+                               "assert(f == nil and type(e) == 'string')\n"
+                               "local ok = pcall(require, 'mymod')\n"
+                               "assert(not ok)\n";
+    CHECK(DistImGuiLua::LoadString("restrict", restrictions), "LoadString restrictions");
+    CHECK(DistImGuiLua::ExecScript("restrict"), "restrictions execute");
+    CHECK(DistImGuiLua::LastError().empty(), "restrictions script has no errors");
+
+    // 4. Trusted path policy.
+    CHECK(DistImGuiLua::LoadFile("okfile", "ok.lua"), "LoadFile trusted relative path");
+    CHECK(DistImGuiLua::ExecScript("okfile"), "LoadFile script executes");
+    CHECK(!DistImGuiLua::LoadFile("bad1", "../outside/outside.lua"), "parent path rejected");
+    CHECK(!DistImGuiLua::LoadFile("bad2", (outside / "outside.lua").string().c_str()), "outside absolute path rejected");
+    CHECK(!DistImGuiLua::LoadString("bytecode", "\x1bLua fake bytecode"), "bytecode rejected");
+
+    // 5. Per-script file access.
+    const char* file_script = "local f = assert(loadfile('ok.lua'))\n"
+                              "f()\n"
+                              "assert(result == 123)\n";
+    CHECK(DistImGuiLua::LoadString("file", file_script), "LoadString file script");
+    CHECK(!DistImGuiLua::ExecScript("file"), "file access disabled by default");
+    CHECK(DistImGuiLua::ScriptSetAllowFileAccess("file", true), "enable file access for script");
+    CHECK(DistImGuiLua::CompileScript("file"), "CompileScript after config");
+    CHECK(DistImGuiLua::ExecScript("file"), "file access enabled");
+
+    // 6. Lua module loading.
+    const char* module_script = "local m = require('mymod')\n"
+                                "assert(m.value == 42)\n";
+    CHECK(DistImGuiLua::LoadString("module", module_script), "LoadString module script");
+    CHECK(!DistImGuiLua::ExecScript("module"), "Lua modules disabled by default");
+    CHECK(DistImGuiLua::ScriptSetAllowLuaModules("module", true), "enable Lua modules for script");
+    CHECK(DistImGuiLua::CompileScript("module"), "CompileScript module");
+    CHECK(DistImGuiLua::ExecScript("module"), "Lua modules enabled");
+
+    // 7. Time limit.
+    DistImGuiLua::SetExecTimeLimitMs(100);
+    CHECK(DistImGuiLua::LoadString("spin", "local i = 0; while true do i = i + 1 end"), "LoadString spin");
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(!DistImGuiLua::ExecScript("spin"), "infinite loop is stopped");
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    CHECK(elapsed < 3000, "infinite loop stops near the time limit");
+    CHECK(DistImGuiLua::LastError().find("time limit") != std::string::npos, "time limit error is reported");
+    DistImGuiLua::SetExecTimeLimitMs(100);
+
+    // 7b. Memory limit (global allocator for the shared state).
+    CHECK(DistImGuiLua::LoadString("mem", "local t = {}; for i = 1, 100000 do t[i] = string.rep('x', 4096) end"), "LoadString memory");
+    DistImGuiLua::SetMemoryLimit(1024u * 1024u);
+    CHECK(!DistImGuiLua::ExecScript("mem"), "memory limit stops allocation");
+    DistImGuiLua::SetMemoryLimit(16u * 1024u * 1024u);
+    CHECK(DistImGuiLua::LoadString("after_mem", "assert(true)"), "state survives memory limit");
+    CHECK(DistImGuiLua::ExecScript("after_mem"), "state executes after memory limit reset");
+
+    // 7c. Optional LuaJIT compiler mode (off by default because traces bypass count hooks).
+    DistImGuiLua::SetJitEnabled(true);
+    CHECK(DistImGuiLua::LoadString("jit", "local s = 0; for i = 1, 1000 do s = s + i end; assert(s == 500500)"), "LoadString jit");
+    CHECK(DistImGuiLua::ExecScript("jit"), "script executes with JIT enabled");
+    DistImGuiLua::SetJitEnabled(false);
+
+    // 8. Native module loading through the C++ API (disabled by default).
+    const char* native_script = "local found = false\n"
+                                "for _, m in pairs(distimgui.modules) do\n"
+                                "  if m.module_id == 'luatest' then\n"
+                                "    found = true\n"
+                                "    assert(m.Add(20, 22) == 42)\n"
+                                "  end\n"
+                                "end\n"
+                                "assert(found)\n";
+    CHECK(DistImGuiLua::LoadString("native", native_script), "LoadString native script");
+    CHECK(DistImGuiLua::LoadNativeModule("native", fixture_path) == 0, "native modules disabled by default");
+    CHECK(DistImGuiLua::ScriptSetAllowNativeModules("native", true), "enable native modules for script");
+    const int native_handle = DistImGuiLua::LoadNativeModule("native", fixture_path);
+    CHECK(native_handle > 0, "native module loaded");
+    const bool native_ok = DistImGuiLua::ExecScript("native");
+    if (!native_ok)
+        std::fprintf(stderr, "native script error: %s\n", DistImGuiLua::LastError().c_str());
+    CHECK(native_ok, "native module function called from Lua");
+    CHECK(DistImGuiLua::LastError().empty(), "native module script has no errors");
+    CHECK(DistImGuiLua::UnloadNativeModule("native", native_handle), "native module unloaded");
+
+    // 9. Multiple scripts and unload.
+    CHECK(DistImGuiLua::LoadString("second", "second_ran = true"), "second script loads");
+    CHECK(DistImGuiLua::ExecScript("second"), "second script executes");
+    CHECK(DistImGuiLua::UnloadScript("second"), "second script unloads");
+    CHECK(!DistImGuiLua::ExecScript("second"), "unloaded script cannot execute");
+
+    CHECK(DistImGuiLua::ClearScripts(), "clear scripts");
+
+#if defined(LUA_TEST_IPLUGIN)
+    distimgui_loader_plugin_shutdown(plugin);
+    distimgui_loader_plugin_close(plugin);
+#endif
+    DistImGuiLua::Shutdown();
+    std::filesystem::remove_all(temp, ec);
+    distimgui_host_services_reset();
+    distimgui_null_shutdown();
+    ImGui::DestroyContext();
+    if (g_failures != 0)
+    {
+        std::fprintf(stderr, "lua smoke: %d failure(s)\n", g_failures);
+        return 1;
+    }
+    std::printf("lua smoke: ok\n");
+    return 0;
+}
