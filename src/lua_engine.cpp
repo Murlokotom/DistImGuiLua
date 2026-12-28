@@ -572,6 +572,224 @@ bool IsDebugIdentifier(const std::string& name)
     return true;
 }
 
+std::string EscapeLuaQuotedString(const std::string& text)
+{
+    std::string out = "\"";
+    for (const char ch : text)
+    {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        switch (c)
+        {
+            case '\\':
+                out += "\\\\";
+                break;
+            case '"':
+                out += "\\\"";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (c < 0x20u)
+                {
+                    char escaped[8];
+                    std::snprintf(escaped, sizeof(escaped), "\\x%02x", static_cast<unsigned int>(c));
+                    out += escaped;
+                }
+                else
+                {
+                    out.push_back(ch);
+                }
+                break;
+        }
+    }
+    out.push_back('"');
+    return out;
+}
+
+bool ParseDebugExpression(const std::string& input, std::string& normalized)
+{
+    normalized.clear();
+    std::size_t i = 0;
+    auto skip_spaces = [&]()
+    {
+        while (i < input.size() && std::isspace(static_cast<unsigned char>(input[i])) != 0)
+        {
+            i++;
+        }
+    };
+    auto parse_identifier = [&](std::string& out) -> bool
+    {
+        if (i >= input.size())
+        {
+            return false;
+        }
+        const unsigned char first = static_cast<unsigned char>(input[i]);
+        if (std::isalpha(first) == 0 && first != '_')
+        {
+            return false;
+        }
+        const std::size_t start = i;
+        i++;
+        while (i < input.size())
+        {
+            const unsigned char c = static_cast<unsigned char>(input[i]);
+            if (std::isalnum(c) == 0 && c != '_')
+            {
+                break;
+            }
+            i++;
+        }
+        out = input.substr(start, i - start);
+        return IsDebugIdentifier(out);
+    };
+
+    skip_spaces();
+    std::string identifier;
+    if (!parse_identifier(identifier))
+    {
+        return false;
+    }
+    normalized = identifier;
+    while (true)
+    {
+        skip_spaces();
+        if (i >= input.size())
+        {
+            break;
+        }
+        const char c = input[i];
+        if (c == '.')
+        {
+            i++;
+            skip_spaces();
+            if (!parse_identifier(identifier))
+            {
+                return false;
+            }
+            normalized.push_back('.');
+            normalized += identifier;
+        }
+        else if (c == '[')
+        {
+            i++;
+            skip_spaces();
+            if (i >= input.size())
+            {
+                return false;
+            }
+            if (input[i] == '"' || input[i] == '\'')
+            {
+                const char quote = input[i++];
+                std::string content;
+                bool closed = false;
+                while (i < input.size())
+                {
+                    const unsigned char ch = static_cast<unsigned char>(input[i++]);
+                    if (ch == '\\')
+                    {
+                        if (i >= input.size())
+                        {
+                            return false;
+                        }
+                        const char escape = input[i++];
+                        switch (escape)
+                        {
+                            case '\\':
+                                content.push_back('\\');
+                                break;
+                            case '"':
+                                content.push_back('"');
+                                break;
+                            case '\'':
+                                content.push_back('\'');
+                                break;
+                            case 'n':
+                                content.push_back('\n');
+                                break;
+                            case 'r':
+                                content.push_back('\r');
+                                break;
+                            case 't':
+                                content.push_back('\t');
+                                break;
+                            default:
+                                return false;
+                        }
+                    }
+                    else if (ch == static_cast<unsigned char>(quote))
+                    {
+                        closed = true;
+                        break;
+                    }
+                    else if (ch < 0x20u)
+                    {
+                        return false;
+                    }
+                    else
+                    {
+                        content.push_back(static_cast<char>(ch));
+                    }
+                }
+                if (!closed)
+                {
+                    return false;
+                }
+                skip_spaces();
+                if (i >= input.size() || input[i] != ']')
+                {
+                    return false;
+                }
+                i++;
+                normalized.push_back('[');
+                normalized += EscapeLuaQuotedString(content);
+                normalized.push_back(']');
+            }
+            else if (input[i] == '-' || std::isdigit(static_cast<unsigned char>(input[i])) != 0)
+            {
+                const std::size_t start = i;
+                if (input[i] == '-')
+                {
+                    i++;
+                }
+                if (i >= input.size() || std::isdigit(static_cast<unsigned char>(input[i])) == 0)
+                {
+                    return false;
+                }
+                while (i < input.size() && std::isdigit(static_cast<unsigned char>(input[i])) != 0)
+                {
+                    i++;
+                }
+                const std::string number = input.substr(start, i - start);
+                skip_spaces();
+                if (i >= input.size() || input[i] != ']')
+                {
+                    return false;
+                }
+                i++;
+                normalized.push_back('[');
+                normalized += number;
+                normalized.push_back(']');
+            }
+            else
+            {
+                return false;
+            }
+        }
+        else
+        {
+            return false;
+        }
+    }
+    return !normalized.empty();
+}
+
 bool ParseDebugVariables(const char* variables, std::vector<std::string>& out, std::string& error)
 {
     out.clear();
@@ -588,14 +806,15 @@ bool ParseDebugVariables(const char* variables, std::vector<std::string>& out, s
         {
             return true;
         }
-        if (!IsDebugIdentifier(name))
+        std::string normalized;
+        if (!ParseDebugExpression(name, normalized))
         {
-            error = "invalid debug variable name '" + name + "' (use Lua identifiers)";
+            error = "invalid debug variable expression '" + name + "' (use name, name.field or name[key])";
             return false;
         }
         for (const std::string& existing : out)
         {
-            if (existing == name)
+            if (existing == normalized)
             {
                 return true;
             }
@@ -605,13 +824,47 @@ bool ParseDebugVariables(const char* variables, std::vector<std::string>& out, s
             error = "too many debug variables (maximum 3)";
             return false;
         }
-        out.push_back(name);
+        out.push_back(normalized);
         return true;
     };
+    char quote = 0;
+    int bracket_depth = 0;
     for (const char* p = variables; *p != '\0'; ++p)
     {
         const unsigned char c = static_cast<unsigned char>(*p);
-        if (c == ',' || c == ';' || std::isspace(c) != 0)
+        if (quote != 0)
+        {
+            token.push_back(*p);
+            if (c == '\\' && p[1] != '\0')
+            {
+                ++p;
+                token.push_back(*p);
+            }
+            else if (*p == quote)
+            {
+                quote = 0;
+            }
+            continue;
+        }
+        if (c == '"' || c == '\'')
+        {
+            quote = *p;
+            token.push_back(*p);
+        }
+        else if (c == '[')
+        {
+            bracket_depth++;
+            token.push_back(*p);
+        }
+        else if (c == ']')
+        {
+            if (bracket_depth > 0)
+            {
+                bracket_depth--;
+            }
+            token.push_back(*p);
+        }
+        else if (bracket_depth == 0 && (c == ',' || c == ';' || std::isspace(c) != 0))
         {
             if (!flush())
             {
@@ -725,10 +978,11 @@ bool BuildInstrumentedSource(
         {
             debug_statement.push_back(',');
         }
-        debug_statement += "[\"";
+        debug_statement += "[";
+        debug_statement += EscapeLuaQuotedString(variables[i]);
+        debug_statement += "]=function() return ";
         debug_statement += variables[i];
-        debug_statement += "\"]=";
-        debug_statement += variables[i];
+        debug_statement += " end";
     }
     debug_statement += "}) end";
     out = prefix;
@@ -1040,9 +1294,27 @@ int LuaDebugCapture(lua_State* L)
     for (const std::string& name : script->debug_variables)
     {
         lua_getfield(L, 1, name.c_str());
-        std::vector<const void*> seen;
-        const std::string value = FormatLuaDebugValue(L, lua_gettop(L), 0, seen, true);
-        lua_pop(L, 1);
+        std::string value;
+        if (lua_isfunction(L, -1))
+        {
+            if (lua_pcall(L, 0, 1, 0) != 0)
+            {
+                lua_pop(L, 1);  // error object
+                value = "<error>";
+            }
+            else
+            {
+                std::vector<const void*> seen;
+                value = FormatLuaDebugValue(L, lua_gettop(L), 0, seen, true);
+                lua_pop(L, 1);
+            }
+        }
+        else
+        {
+            std::vector<const void*> seen;
+            value = FormatLuaDebugValue(L, lua_gettop(L), 0, seen, true);
+            lua_pop(L, 1);
+        }
         script->debug_values.emplace_back(name, SanitizeDebugValue(value));
     }
     script->debug_snapshot_valid = true;

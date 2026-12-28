@@ -63,18 +63,23 @@ if (DistImGuiLua::ScriptGetDebugSnapshot("main", &snap) && snap.valid)
 ```
 
 - `LoadStringDebug`/`LoadFileDebug`/`ScriptSetDebug`/`ScriptReloadFileDebug` take `(enabled, line,
-  variables)`. `line` is 1-based; `variables` is a comma/semicolon/whitespace separated list of Lua
-  identifiers (at most 3, validated; Lua keywords and invalid names are rejected, missing variables capture as
-  `nil`). Debug is off by default.
+  variables)`. `line` is 1-based; `variables` is a comma/semicolon/whitespace separated list of
+  watched expressions (at most 3): `name`, `name.field`, `name[index]`, `name["key"]` and chains such
+  as `state.counter` or `state["odd key"].value`. Invalid syntax is rejected with an error; missing
+  globals, fields or indices capture as `nil`, and an expression that raises a Lua error while being
+  read captures as `<error>` without failing the script. Debug is off by default.
 - With debugging enabled, compilation instruments the original source by inserting one statement
   immediately after the chosen source line:
-  `do __distimgui_debug_capture({["x"]=x, ...}) end`. The original source stays intact
+  `do __distimgui_debug_capture({["x"]=function() return x end, ...}) end`. Each watched expression
+  is evaluated lazily under `lua_pcall`, so a bad field access cannot abort the script. The original
+  source stays intact
   in the script record (`source` is never replaced by the instrumented text) and compile/runtime
   errors are mapped back to the original line numbers. The statement is only injected after a line,
   so debug lines inside an unfinished multi-line expression fail to compile and leave the previous
   working chunk active; line 1..line_count is validated.
 - The capture function is a C closure per script. It runs at most once per `ExecScript` call (first
-  hit), fills the snapshot with string representations of the watched values, and increments
+  hit), evaluates each watched expression safely, fills the snapshot with string representations of
+  the watched values (keyed by the normalized expression text, e.g. `state.counter`), and increments
   `hit_count` on every hit. Scalars use their usual textual form (`nil`, booleans, numbers, raw
   top-level strings); tables are formatted with a bounded recursive serializer: up to 2 levels
   deep, up to 8 entries per table (`...` when truncated), sorted keys, Lua sequence syntax for

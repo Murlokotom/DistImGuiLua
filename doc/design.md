@@ -56,7 +56,8 @@ widgets return `(changed, new_value...)`.
 Debugging is opt-in at load/recompile time and never installs instruction-level hooks. When enabled,
 `BuildInstrumentedSource` inserts one `do __distimgui_debug_capture({...}) end` statement after the
 selected source line, while the script keeps the untouched original source. The capture closure
-records bounded string representations of the validated watched identifiers (scalars as text, tables
+records bounded string representations of the validated watched expressions (`name`, `name.field`,
+`name[index]`; scalars as text, tables
 recursively up to depth 2 / 8 entries with cycle and length guards) once per `ExecScript` (counted hits
 otherwise) into a snapshot capped at 4 KiB per value; line numbers in load/runtime errors are adjusted back to the
 original source. `ScriptSetDebug` and `ScriptReloadFileDebug` swap the compiled chunk in the same

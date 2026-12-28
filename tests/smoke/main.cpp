@@ -343,6 +343,39 @@ int main(int argc, char** argv)
         CHECK(snapshot.values[2].second == "nil", "missing value reported as nil");
     }
 
+    const char* expr_source = "local state = { counter = 7, history = {'a', 'b'}, ['odd key'] = {value = 42}, ['a,b'] = 99 }\n"
+                              "local captured = true\n";
+    CHECK(DistImGuiLua::LoadStringDebug("debug_expr", expr_source, true, 2, "state.counter, state.history[1], state[\"odd key\"].value"),
+          "LoadStringDebug expressions");
+    CHECK(DistImGuiLua::ExecScript("debug_expr"), "expression debug script executes");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug_expr", &snapshot) && snapshot.valid && snapshot.values.size() == 3u,
+          "expression debug snapshot available");
+    if (snapshot.values.size() == 3u)
+    {
+        CHECK(snapshot.values[0].first == "state.counter" && snapshot.values[0].second == "7", "dotted field expression");
+        CHECK(snapshot.values[1].first == "state.history[1]" && snapshot.values[1].second == "a", "array index expression");
+        CHECK(snapshot.values[2].first == "state[\"odd key\"].value" && snapshot.values[2].second == "42", "quoted key field expression");
+    }
+    CHECK(DistImGuiLua::LoadStringDebug("debug_expr2", expr_source, true, 2, "state.missing,state.missing.deep,state.history[5]"),
+          "LoadStringDebug missing expressions");
+    CHECK(DistImGuiLua::ExecScript("debug_expr2"), "missing expression debug script executes");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug_expr2", &snapshot) && snapshot.valid && snapshot.values.size() == 3u,
+          "missing expression snapshot available");
+    if (snapshot.values.size() == 3u)
+    {
+        CHECK(snapshot.values[0].second == "nil", "missing table field is nil");
+        CHECK(snapshot.values[1].second == "<error>", "missing nested field reports error without failing script");
+        CHECK(snapshot.values[2].second == "nil", "missing array index is nil");
+    }
+    CHECK(DistImGuiLua::LoadStringDebug("debug_expr3", expr_source, true, 2, "state['a,b']"), "LoadStringDebug comma key");
+    CHECK(DistImGuiLua::ExecScript("debug_expr3"), "comma key debug script executes");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug_expr3", &snapshot) && snapshot.valid && snapshot.values.size() == 1u &&
+              snapshot.values[0].second == "99",
+          "quoted key with comma parsed as one watched expression");
+    CHECK(!DistImGuiLua::ScriptSetDebug("debug", true, 4, "state..counter"), "invalid expression rejected");
+    CHECK(!DistImGuiLua::ScriptSetDebug("debug", true, 4, "state.counter()"), "call expression rejected");
+    CHECK(!DistImGuiLua::ScriptSetDebug("debug", true, 4, "state[1"), "unterminated index rejected");
+
     CHECK(DistImGuiLua::ClearScripts(), "clear scripts");
 
 #if defined(LUA_TEST_IPLUGIN)
