@@ -282,8 +282,20 @@ int main(int argc, char** argv)
     CHECK(DistImGuiLua::ExecScript("debug"), "environment state survives debug recompile");
     CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug", &snapshot) && snapshot.frame >= 3, "debug frame counter advances");
     CHECK(!DistImGuiLua::ScriptSetDebug("debug", true, 4, "1bad-name"), "invalid debug variable rejected");
+    CHECK(!DistImGuiLua::ScriptSetDebug("debug", true, 4, "end"), "Lua keyword debug variable rejected");
+    CHECK(!DistImGuiLua::ScriptSetDebug("debug", true, 4, "a,b,c,d"), "more than three debug variables rejected");
     CHECK(!DistImGuiLua::ScriptSetDebug("debug", true, 99, "a"), "debug line outside script rejected");
     CHECK(DistImGuiLua::ExecScript("debug"), "failed debug config leaves old chunk running");
+    CHECK(DistImGuiLua::ScriptSetDebug("debug", true, 3, "debug_saved,missing_global,missing_local"), "missing watched variables compile");
+    CHECK(DistImGuiLua::ExecScript("debug"), "script with missing watched variables executes");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug", &snapshot), "snapshot with missing variables available");
+    CHECK(snapshot.valid && snapshot.values.size() == 3u, "missing variables reported in snapshot");
+    if (snapshot.values.size() == 3u)
+    {
+        CHECK(snapshot.values[0].second == "7", "existing variable captured with missing variables");
+        CHECK(snapshot.values[1].second == "nil", "missing global watched variable is nil");
+        CHECK(snapshot.values[2].second == "nil", "missing local watched variable is nil");
+    }
 
     WriteFile(trusted / "debugfile.lua", "local value = 1\nendline = value\n");
     CHECK(DistImGuiLua::LoadFileDebug("debugfile", "debugfile.lua", true, 1, "value"), "LoadFileDebug");

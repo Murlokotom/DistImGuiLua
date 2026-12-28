@@ -547,6 +547,15 @@ bool IsDebugIdentifier(const std::string& name)
     {
         return false;
     }
+    static const char* const kKeywords[] = {"and", "break", "do",  "else", "elseif", "end",    "false",  "for",  "function", "goto",  "if",
+                                            "in",  "local", "nil", "not",  "or",     "repeat", "return", "then", "true",     "until", "while"};
+    for (const char* keyword : kKeywords)
+    {
+        if (name == keyword)
+        {
+            return false;
+        }
+    }
     const unsigned char first = static_cast<unsigned char>(name[0]);
     if (std::isalpha(first) == 0 && first != '_')
     {
@@ -591,9 +600,9 @@ bool ParseDebugVariables(const char* variables, std::vector<std::string>& out, s
                 return true;
             }
         }
-        if (out.size() >= 32u)
+        if (out.size() >= 3u)
         {
-            error = "too many debug variables (maximum 32)";
+            error = "too many debug variables (maximum 3)";
             return false;
         }
         out.push_back(name);

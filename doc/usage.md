@@ -64,7 +64,8 @@ if (DistImGuiLua::ScriptGetDebugSnapshot("main", &snap) && snap.valid)
 
 - `LoadStringDebug`/`LoadFileDebug`/`ScriptSetDebug`/`ScriptReloadFileDebug` take `(enabled, line,
   variables)`. `line` is 1-based; `variables` is a comma/semicolon/whitespace separated list of Lua
-  identifiers (at most 32, validated). Debug is off by default.
+  identifiers (at most 3, validated; Lua keywords and invalid names are rejected, missing variables capture as
+  `nil`). Debug is off by default.
 - With debugging enabled, compilation instruments the original source by inserting one statement
   immediately after the chosen source line:
   `do __distimgui_debug_capture({["x"]=tostring(x), ...}) end`. The original source stays intact
