@@ -51,6 +51,17 @@ widgets return `(changed, new_value...)`.
 - Errors from Lua are returned through `LastError()`/`LastErrorForScript()`; no C++ exception
   crosses the Lua boundary.
 
+## Debug instrumentation
+
+Debugging is opt-in at load/recompile time and never installs instruction-level hooks. When enabled,
+`BuildInstrumentedSource` inserts one `do __distimgui_debug_capture({...}) end` statement after the
+selected source line, while the script keeps the untouched original source. The capture closure
+records `tostring` values of the validated watched identifiers once per `ExecScript` (counted hits
+otherwise) into a bounded snapshot; line numbers in load/runtime errors are adjusted back to the
+original source. `ScriptSetDebug` and `ScriptReloadFileDebug` swap the compiled chunk in the same
+Lua environment, preserving globals and native modules; disabling debug recompiles the clean
+source. This keeps normal (debug-off) execution free of debugging overhead.
+
 ## Native modules
 
 Native plugins are loaded only through `DistImGuiLua::LoadNativeModule` (C++ API), gated by the

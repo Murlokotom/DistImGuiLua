@@ -43,6 +43,55 @@ while (running)
 - `UnloadScript(id)` releases the environment, chunk, Lua module cache and native modules.
 - `ClearScripts()` unloads all scripts.
 
+## Script debugging (line capture and watched variables)
+
+Debugging is an opt-in, line-based instrumentation mode. It does **not** install per-instruction
+debug hooks and does not use the Lua debug library; scripts execute at normal speed with debug
+disabled. The configuration is known when the script is loaded or recompiled:
+
+```cpp
+DistImGuiLua::LoadFileDebug("main", "main.lua", true, 42, "x,count");
+// or after LoadFile/LoadString:
+DistImGuiLua::ScriptSetDebug("main", true, 42, "x,count");
+DistImGuiLua::ScriptReloadFileDebug("main", "main.lua", true, 42, "x,count"); // keeps the environment
+DistImGuiLua::ScriptDebugSnapshot snap;
+if (DistImGuiLua::ScriptGetDebugSnapshot("main", &snap) && snap.valid)
+{
+    for (const auto& [name, value] : snap.values)
+        std::printf("%s = %s\n", name.c_str(), value.c_str());
+}
+```
+
+- `LoadStringDebug`/`LoadFileDebug`/`ScriptSetDebug`/`ScriptReloadFileDebug` take `(enabled, line,
+  variables)`. `line` is 1-based; `variables` is a comma/semicolon/whitespace separated list of Lua
+  identifiers (at most 32, validated). Debug is off by default.
+- With debugging enabled, compilation instruments the original source by inserting one statement
+  immediately after the chosen source line:
+  `do __distimgui_debug_capture({["x"]=tostring(x), ...}) end`. The original source stays intact
+  in the script record (`source` is never replaced by the instrumented text) and compile/runtime
+  errors are mapped back to the original line numbers. The statement is only injected after a line,
+  so debug lines inside an unfinished multi-line expression fail to compile and leave the previous
+  working chunk active; line 1..line_count is validated.
+- The capture function is a C closure per script. It runs at most once per `ExecScript` call (first
+  hit), fills the snapshot with `tostring(variable)` values (truncated/normalized to 4 KiB per
+  value; non-strings are not serialized recursively), and increments `hit_count` on every hit.
+- `ScriptDebugSnapshot` is `{ valid, line, frame, hit_count, error, values }`; `line` is the original
+  debug line, `frame` is the execution counter of the script (persists across recompiles).
+- `ScriptSetDebug` and `ScriptReloadFileDebug` recompile the script in its **existing environment**:
+  globals such as `usertest_state`, Lua module caches, and native modules loaded into the script are
+  preserved. `LoadStringDebug`/`LoadFileDebug` create/replace a script like `LoadString`/`LoadFile`.
+- Disabling debug (`ScriptSetDebug(id, false, 0, "")`) recompiles the clean source and clears the
+  snapshot.
+- All functions are also exposed through the `lua` widget tunnel for IPLUGIN hosts
+  (`LoadStringDebug`, `LoadFileDebug`, `ScriptSetDebug`, `ScriptReloadFileDebug`,
+  `ScriptGetDebugSnapshot` with a `buf` output).
+
+The `example/hard` (`usertest`) host demonstrates the feature: its debugger window edits
+`usertest.lua` with `DistImGuiColorTextEdit`, sets the debug line, edits watched variables, saves or
+applies the script, highlights the debug line with a ColorTextEdit marker, and displays the
+captured values. `Apply & reload` writes the editor text and calls `ScriptReloadFileDebug` so the
+Lua environment and loaded native modules survive the reload.
+
 ## Global configuration
 
 | Function | Default | Meaning |
@@ -128,6 +177,7 @@ names (`imgui.WindowFlags_NoTitleBar` and `imgui.ImGuiWindowFlags_NoTitleBar`).
 
 `tests/smoke` is built in all three modes and covers loading, per-frame ImGui calls including
 tables, sandbox library restrictions, path/symlink/bytecode policy, per-script permissions,
-memory/time limits, Lua module loading, native module loading through host services v6 and script
-unload. `examples/lua_demo` is a minimal Runner application (IPLUGIN mode takes the plugin DLL path
-as its argument).
+memory/time limits, Lua module loading, native module loading through host services v6, debug
+instrumentation/snapshots (including environment-preserving recompile and error mapping), and
+script unload. `examples/lua_demo` is a minimal Runner application using the platform-default
+backend (IPLUGIN mode takes the plugin DLL path as its argument).

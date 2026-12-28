@@ -12,6 +12,7 @@ function(distimgui_lua_configure_target target mode)
         "${DISTIMGUI_INCLUDE_DIR}"
         "${DISTIMGUILUA_IMGUI_INCLUDE_DIR}")
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(${target} PUBLIC DistImgui::imgui_config)
     target_link_libraries(${target} PRIVATE luajit::lib luajit::header)
     set_target_properties(${target} PROPERTIES
         CXX_VISIBILITY_PRESET hidden

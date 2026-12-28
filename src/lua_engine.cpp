@@ -37,6 +37,7 @@ extern "C"
 #include <filesystem>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -145,6 +146,19 @@ struct Script
     bool allow_lua_modules = false;
     bool has_native_modules_override = false;
     bool allow_native_modules = false;
+    bool debug_enabled = false;
+    int debug_line = 0;
+    std::vector<std::string> debug_variables;
+    std::string debug_instrumented_source;
+    int debug_injection_line = 0;
+    bool debug_snapshot_valid = false;
+    int debug_snapshot_line = 0;
+    int debug_snapshot_frame = 0;
+    int debug_hit_count = 0;
+    std::string debug_error;
+    std::vector<std::pair<std::string, std::string>> debug_values;
+    int debug_exec_count = 0;
+    bool debug_captured_this_exec = false;
     std::string last_error;
     std::map<int, NativeModule*> modules;
     int next_module_handle = 1;
@@ -512,6 +526,346 @@ bool LoadSourceChunk(lua_State* L, Script* script, const std::string& source, co
 
 int LuaRequire(lua_State* L);
 
+std::string TrimDebugToken(const std::string& text)
+{
+    std::size_t begin = 0;
+    while (begin < text.size() && std::isspace(static_cast<unsigned char>(text[begin])) != 0)
+    {
+        begin++;
+    }
+    std::size_t end = text.size();
+    while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1])) != 0)
+    {
+        end--;
+    }
+    return text.substr(begin, end - begin);
+}
+
+bool IsDebugIdentifier(const std::string& name)
+{
+    if (name.empty())
+    {
+        return false;
+    }
+    const unsigned char first = static_cast<unsigned char>(name[0]);
+    if (std::isalpha(first) == 0 && first != '_')
+    {
+        return false;
+    }
+    for (std::size_t i = 1; i < name.size(); ++i)
+    {
+        const unsigned char c = static_cast<unsigned char>(name[i]);
+        if (std::isalnum(c) == 0 && c != '_')
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ParseDebugVariables(const char* variables, std::vector<std::string>& out, std::string& error)
+{
+    out.clear();
+    if (variables == nullptr)
+    {
+        return true;
+    }
+    std::string token;
+    auto flush = [&]() -> bool
+    {
+        const std::string name = TrimDebugToken(token);
+        token.clear();
+        if (name.empty())
+        {
+            return true;
+        }
+        if (!IsDebugIdentifier(name))
+        {
+            error = "invalid debug variable name '" + name + "' (use Lua identifiers)";
+            return false;
+        }
+        for (const std::string& existing : out)
+        {
+            if (existing == name)
+            {
+                return true;
+            }
+        }
+        if (out.size() >= 32u)
+        {
+            error = "too many debug variables (maximum 32)";
+            return false;
+        }
+        out.push_back(name);
+        return true;
+    };
+    for (const char* p = variables; *p != '\0'; ++p)
+    {
+        const unsigned char c = static_cast<unsigned char>(*p);
+        if (c == ',' || c == ';' || std::isspace(c) != 0)
+        {
+            if (!flush())
+            {
+                return false;
+            }
+        }
+        else
+        {
+            token.push_back(*p);
+        }
+    }
+    return flush();
+}
+
+std::string AdjustLuaErrorLine(const std::string& error, int injection_line, int original_line)
+{
+    if (injection_line <= 0)
+    {
+        return error;
+    }
+    std::string out;
+    out.reserve(error.size());
+    std::size_t i = 0;
+    while (i < error.size())
+    {
+        if (error[i] == ':')
+        {
+            std::size_t j = i + 1u;
+            while (j < error.size() && std::isdigit(static_cast<unsigned char>(error[j])) != 0)
+            {
+                j++;
+            }
+            if (j > i + 1u && j < error.size() && error[j] == ':')
+            {
+                const long value = std::strtol(error.substr(i + 1u, j - i - 1u).c_str(), nullptr, 10);
+                long mapped = value;
+                if (value == injection_line)
+                {
+                    mapped = original_line;
+                }
+                else if (value > injection_line)
+                {
+                    mapped = value - 1;
+                }
+                out.push_back(':');
+                out += std::to_string(mapped);
+                out.push_back(':');
+                i = j + 1u;
+                continue;
+            }
+        }
+        out.push_back(error[i]);
+        i++;
+    }
+    return out;
+}
+
+bool BuildInstrumentedSource(
+    const std::string& source, int line, const std::vector<std::string>& variables, std::string& out, int& injection_line, std::string& error)
+{
+    injection_line = 0;
+    if (line < 1)
+    {
+        error = "debug line must be >= 1";
+        return false;
+    }
+    int total_lines = 1;
+    for (char c : source)
+    {
+        if (c == '\n')
+        {
+            total_lines++;
+        }
+    }
+    if (line > total_lines)
+    {
+        error = "debug line " + std::to_string(line) + " is outside the script (1.." + std::to_string(total_lines) + ")";
+        return false;
+    }
+    std::size_t insert_pos = source.size();
+    int current = 1;
+    bool found_newline = false;
+    for (std::size_t i = 0; i < source.size(); ++i)
+    {
+        if (source[i] == '\n')
+        {
+            if (current == line)
+            {
+                insert_pos = i + 1u;
+                found_newline = true;
+                break;
+            }
+            current++;
+        }
+    }
+    if (!found_newline && line != total_lines)
+    {
+        error = "cannot locate debug line " + std::to_string(line);
+        return false;
+    }
+    std::string prefix = source.substr(0, insert_pos);
+    std::string suffix = source.substr(insert_pos);
+    if (!prefix.empty() && prefix.back() != '\n')
+    {
+        prefix.push_back('\n');
+    }
+    std::string debug_statement = "do __distimgui_debug_capture({";
+    for (std::size_t i = 0; i < variables.size(); ++i)
+    {
+        if (i != 0u)
+        {
+            debug_statement.push_back(',');
+        }
+        debug_statement += "[\"";
+        debug_statement += variables[i];
+        debug_statement += "\"]=tostring(";
+        debug_statement += variables[i];
+        debug_statement += ")";
+    }
+    debug_statement += "}) end";
+    out = prefix;
+    out += debug_statement;
+    out.push_back('\n');
+    out += suffix;
+    injection_line = line + 1;
+    return true;
+}
+
+std::string SanitizeDebugValue(const std::string& value)
+{
+    std::string out;
+    const std::size_t limit = 4096u;
+    out.reserve(std::min<std::size_t>(value.size(), limit));
+    for (std::size_t i = 0; i < value.size() && i < limit; ++i)
+    {
+        const unsigned char c = static_cast<unsigned char>(value[i]);
+        if (c == '\n')
+        {
+            out += "\\n";
+        }
+        else if (c == '\r')
+        {
+            out += "\\r";
+        }
+        else if (c == '\t')
+        {
+            out += "\\t";
+        }
+        else if (c < 0x20u)
+        {
+            out.push_back(' ');
+        }
+        else
+        {
+            out.push_back(static_cast<char>(c));
+        }
+    }
+    if (value.size() > limit)
+    {
+        out += "...";
+    }
+    return out;
+}
+
+int LuaDebugCapture(lua_State* L)
+{
+    Script* script = ScriptFromUpvalue(L);
+    if (script == nullptr || !script->debug_enabled)
+    {
+        return 0;
+    }
+    if (!lua_istable(L, 1))
+    {
+        return 0;
+    }
+    script->debug_hit_count++;
+    if (script->debug_captured_this_exec)
+    {
+        return 0;
+    }
+    script->debug_captured_this_exec = true;
+    script->debug_values.clear();
+    for (const std::string& name : script->debug_variables)
+    {
+        lua_getfield(L, 1, name.c_str());
+        std::string value;
+        if (lua_isstring(L, -1) || lua_isnumber(L, -1))
+        {
+            std::size_t length = 0;
+            const char* text = lua_tolstring(L, -1, &length);
+            if (text != nullptr)
+            {
+                value.assign(text, length);
+            }
+        }
+        else
+        {
+            value = luaL_typename(L, -1);
+        }
+        lua_pop(L, 1);
+        script->debug_values.emplace_back(name, SanitizeDebugValue(value));
+    }
+    script->debug_snapshot_valid = true;
+    script->debug_snapshot_line = script->debug_line;
+    script->debug_snapshot_frame = script->debug_exec_count;
+    script->debug_error.clear();
+    return 0;
+}
+
+bool CompileWithDebug(Runtime& rt,
+                      Script* script,
+                      const std::string& new_source,
+                      bool update_source,
+                      bool enabled,
+                      int line,
+                      const std::vector<std::string>& variables,
+                      std::string& error)
+{
+    std::string instrumented;
+    int injection_line = 0;
+    if (enabled && !BuildInstrumentedSource(new_source, line, variables, instrumented, injection_line, error))
+    {
+        return false;
+    }
+    const std::string& compile_source = enabled ? instrumented : new_source;
+    const std::string chunk_name = script->source_path.empty() ? "@" + script->id : "@" + script->source_path;
+    int new_ref = LUA_NOREF;
+    std::string load_error;
+    if (!LoadSourceChunk(rt.L, script, compile_source, chunk_name, new_ref, load_error))
+    {
+        if (enabled)
+        {
+            load_error = AdjustLuaErrorLine(load_error, injection_line, line);
+        }
+        error = load_error;
+        return false;
+    }
+    if (script->chunk_ref != LUA_NOREF)
+    {
+        luaL_unref(rt.L, LUA_REGISTRYINDEX, script->chunk_ref);
+    }
+    script->chunk_ref = new_ref;
+    script->compiled = true;
+    if (update_source)
+    {
+        script->source = new_source;
+    }
+    script->debug_enabled = enabled;
+    script->debug_line = enabled ? line : 0;
+    script->debug_variables = enabled ? variables : std::vector<std::string>();
+    script->debug_instrumented_source = enabled ? instrumented : std::string();
+    script->debug_injection_line = injection_line;
+    script->debug_snapshot_valid = false;
+    script->debug_snapshot_line = 0;
+    script->debug_snapshot_frame = 0;
+    script->debug_hit_count = 0;
+    script->debug_error.clear();
+    script->debug_values.clear();
+    script->debug_captured_this_exec = false;
+    script->last_error.clear();
+    return true;
+}
+
 int LuaLoadFile(lua_State* L)
 {
     Script* script = ScriptFromUpvalue(L);
@@ -769,6 +1123,9 @@ int CreateEnvironment(lua_State* L, Script* script, const distimgui_ui_tunnel* u
     lua_pushlightuserdata(L, script);
     lua_pushcclosure(L, &LuaRequire, 1);
     lua_setfield(L, env, "require");
+    lua_pushlightuserdata(L, script);
+    lua_pushcclosure(L, &LuaDebugCapture, 1);
+    lua_setfield(L, env, "__distimgui_debug_capture");
 
     // Native module table; scripts access loaded modules via distimgui.modules[handle].
     lua_newtable(L);
@@ -854,18 +1211,25 @@ void SetHost(const distimgui_host_services* host)
     GetRuntime().host = host;
 }
 
-bool LoadString(const char* id, const char* source)
+bool LoadStringInternal(const char* id, const char* source, bool enabled, int line, const char* variables, const char* operation)
 {
     Runtime& rt = GetRuntime();
     if (id == nullptr || id[0] == '\0' || source == nullptr)
     {
-        rt.last_error = "LoadString: invalid arguments";
+        rt.last_error = std::string(operation) + ": invalid arguments";
         return false;
     }
     const std::string source_text(source);
     if (rt.max_script_size != 0 && source_text.size() > rt.max_script_size)
     {
-        rt.last_error = "LoadString: source exceeds the size limit";
+        rt.last_error = std::string(operation) + ": source exceeds the size limit";
+        return false;
+    }
+    std::vector<std::string> debug_variables;
+    std::string debug_parse_error;
+    if (enabled && !ParseDebugVariables(variables, debug_variables, debug_parse_error))
+    {
+        rt.last_error = std::string(operation) + ": " + debug_parse_error;
         return false;
     }
     if (!rt.EnsureState())
@@ -883,39 +1247,43 @@ bool LoadString(const char* id, const char* source)
     lua_State* L = rt.L;
     CreateEnvironment(L, script, ActiveUi());
     script->env_ref = luaL_ref(L, LUA_REGISTRYINDEX);
-    // Native function closures reference script pointer; scripts are heap allocated and stable.
     rt.scripts[id] = script;
     std::string error;
-    if (!LoadSourceChunk(L, script, script->source, "@" + script->id, script->chunk_ref, error))
+    if (!CompileWithDebug(rt, script, script->source, false, enabled, line, debug_variables, error))
     {
         script->compiled = false;
-        rt.SetError(script, "LoadString: " + error);
+        rt.SetError(script, std::string(operation) + ": " + error);
         return false;
     }
-    script->compiled = true;
-    script->last_error.clear();
     return true;
 }
 
-bool LoadFile(const char* id, const char* path)
+bool LoadFileInternal(const char* id, const char* path, bool enabled, int line, const char* variables, const char* operation)
 {
     Runtime& rt = GetRuntime();
     if (id == nullptr || id[0] == '\0' || path == nullptr)
     {
-        rt.last_error = "LoadFile: invalid arguments";
+        rt.last_error = std::string(operation) + ": invalid arguments";
         return false;
     }
     fs::path resolved;
     std::string error;
     if (!ResolveTrustedFile(rt, path, resolved, error))
     {
-        rt.last_error = "LoadFile: " + error;
+        rt.last_error = std::string(operation) + ": " + error;
         return false;
     }
     std::string source;
     if (!ReadScriptFile(resolved, rt.max_script_size, source, error))
     {
-        rt.last_error = "LoadFile: " + error;
+        rt.last_error = std::string(operation) + ": " + error;
+        return false;
+    }
+    std::vector<std::string> debug_variables;
+    std::string debug_parse_error;
+    if (enabled && !ParseDebugVariables(variables, debug_variables, debug_parse_error))
+    {
+        rt.last_error = std::string(operation) + ": " + debug_parse_error;
         return false;
     }
     if (!rt.EnsureState())
@@ -936,15 +1304,33 @@ bool LoadFile(const char* id, const char* path)
     CreateEnvironment(L, script, ActiveUi());
     script->env_ref = luaL_ref(L, LUA_REGISTRYINDEX);
     rt.scripts[id] = script;
-    if (!LoadSourceChunk(L, script, script->source, "@" + script->source_path, script->chunk_ref, error))
+    if (!CompileWithDebug(rt, script, script->source, false, enabled, line, debug_variables, error))
     {
         script->compiled = false;
-        rt.SetError(script, "LoadFile: " + error);
+        rt.SetError(script, std::string(operation) + ": " + error);
         return false;
     }
-    script->compiled = true;
-    script->last_error.clear();
     return true;
+}
+
+bool LoadString(const char* id, const char* source)
+{
+    return LoadStringInternal(id, source, false, 0, nullptr, "LoadString");
+}
+
+bool LoadFile(const char* id, const char* path)
+{
+    return LoadFileInternal(id, path, false, 0, nullptr, "LoadFile");
+}
+
+bool LoadStringDebug(const char* id, const char* source, bool enabled, int line, const char* variables)
+{
+    return LoadStringInternal(id, source, enabled, line, variables, "LoadStringDebug");
+}
+
+bool LoadFileDebug(const char* id, const char* path, bool enabled, int line, const char* variables)
+{
+    return LoadFileInternal(id, path, enabled, line, variables, "LoadFileDebug");
 }
 
 bool CompileScript(const char* id)
@@ -960,22 +1346,115 @@ bool CompileScript(const char* id)
     {
         return false;
     }
-    const std::string chunk_name = script->source_path.empty() ? "@" + script->id : "@" + script->source_path;
-    int new_ref = LUA_NOREF;
     std::string error;
-    if (!LoadSourceChunk(rt.L, script, script->source, chunk_name, new_ref, error))
+    const std::vector<std::string> variables = script->debug_variables;
+    if (!CompileWithDebug(rt, script, script->source, false, script->debug_enabled, script->debug_line, variables, error))
     {
-        script->compiled = false;
         rt.SetError(script, "CompileScript: " + error);
         return false;
     }
-    if (script->chunk_ref != LUA_NOREF)
+    return true;
+}
+
+bool ScriptSetDebug(const char* id, bool enabled, int line, const char* variables)
+{
+    Runtime& rt = GetRuntime();
+    Script* script = rt.Find(id);
+    if (script == nullptr)
     {
-        luaL_unref(rt.L, LUA_REGISTRYINDEX, script->chunk_ref);
+        rt.last_error = "ScriptSetDebug: unknown script id";
+        return false;
     }
-    script->chunk_ref = new_ref;
-    script->compiled = true;
-    script->last_error.clear();
+    if (!rt.EnsureState())
+    {
+        return false;
+    }
+    std::vector<std::string> debug_variables;
+    std::string error;
+    if (enabled && !ParseDebugVariables(variables, debug_variables, error))
+    {
+        rt.SetError(script, "ScriptSetDebug: " + error);
+        return false;
+    }
+    if (!CompileWithDebug(rt, script, script->source, false, enabled, line, debug_variables, error))
+    {
+        rt.SetError(script, "ScriptSetDebug: " + error);
+        return false;
+    }
+    return true;
+}
+
+bool ScriptReloadFileDebug(const char* id, const char* path, bool enabled, int line, const char* variables)
+{
+    Runtime& rt = GetRuntime();
+    Script* script = rt.Find(id);
+    if (script == nullptr || path == nullptr)
+    {
+        rt.last_error = "ScriptReloadFileDebug: invalid arguments";
+        return false;
+    }
+    fs::path resolved;
+    std::string error;
+    if (!ResolveTrustedFile(rt, path, resolved, error))
+    {
+        rt.SetError(script, "ScriptReloadFileDebug: " + error);
+        return false;
+    }
+    std::string source;
+    if (!ReadScriptFile(resolved, rt.max_script_size, source, error))
+    {
+        rt.SetError(script, "ScriptReloadFileDebug: " + error);
+        return false;
+    }
+    if (!rt.EnsureState())
+    {
+        return false;
+    }
+    std::vector<std::string> debug_variables;
+    if (enabled && !ParseDebugVariables(variables, debug_variables, error))
+    {
+        rt.SetError(script, "ScriptReloadFileDebug: " + error);
+        return false;
+    }
+    if (!CompileWithDebug(rt, script, source, true, enabled, line, debug_variables, error))
+    {
+        rt.SetError(script, "ScriptReloadFileDebug: " + error);
+        return false;
+    }
+    script->source_path = resolved.string();
+    script->base_dir = resolved.parent_path().string();
+    return true;
+}
+
+bool ScriptGetDebugSnapshotText(const char* id, std::string& out)
+{
+    Runtime& rt = GetRuntime();
+    Script* script = rt.Find(id);
+    out.clear();
+    if (script == nullptr)
+    {
+        rt.last_error = "ScriptGetDebugSnapshot: unknown script id";
+        return false;
+    }
+    out = "valid=";
+    out += script->debug_snapshot_valid ? "1" : "0";
+    out += "\nline=";
+    out += std::to_string(script->debug_snapshot_line);
+    out += "\nframe=";
+    out += std::to_string(script->debug_snapshot_frame);
+    out += "\nhits=";
+    out += std::to_string(script->debug_hit_count);
+    out += "\nerror=";
+    out += SanitizeDebugValue(script->debug_error);
+    out += "\n";
+    for (const auto& entry : script->debug_values)
+    {
+        out += "var\t";
+        out += entry.first;
+        out += "\t";
+        out += entry.second;
+        out += "\n";
+    }
     return true;
 }
 
@@ -1005,6 +1484,8 @@ bool ExecScript(const char* id)
         return false;
     }
     lua_State* L = rt.L;
+    script->debug_exec_count++;
+    script->debug_captured_this_exec = false;
     rt.exec_start = Clock::now();
     rt.exec_deadline_ms = rt.exec_time_limit_ms;
     rt.exec_timed_out = false;
@@ -1029,6 +1510,10 @@ bool ExecScript(const char* id)
         if (rt.exec_timed_out)
         {
             error = "script execution time limit exceeded (" + std::to_string(rt.exec_deadline_ms) + " ms)";
+        }
+        else if (script->debug_enabled)
+        {
+            error = AdjustLuaErrorLine(error, script->debug_injection_line, script->debug_line);
         }
         rt.SetError(script, "ExecScript: " + error);
         return false;

@@ -12,10 +12,15 @@ void SetHost(const distimgui_host_services* host);
 
 bool LoadString(const char* id, const char* source);
 bool LoadFile(const char* id, const char* path);
+bool LoadStringDebug(const char* id, const char* source, bool enabled, int line, const char* variables);
+bool LoadFileDebug(const char* id, const char* path, bool enabled, int line, const char* variables);
 bool CompileScript(const char* id);
 bool ExecScript(const char* id);
 bool UnloadScript(const char* id);
 bool ClearScripts();
+bool ScriptSetDebug(const char* id, bool enabled, int line, const char* variables);
+bool ScriptReloadFileDebug(const char* id, const char* path, bool enabled, int line, const char* variables);
+bool ScriptGetDebugSnapshotText(const char* id, std::string& out);
 
 void SetLogCallback(void (*callback)(void* user, int level, const char* text), void* user);
 void ClearTrustedPaths();

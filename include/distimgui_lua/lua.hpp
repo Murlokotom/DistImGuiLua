@@ -34,8 +34,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(DISTIMGUILUA_DIRECT)
@@ -235,6 +237,89 @@ inline std::string ReadString(const char* function, const char* const* strings, 
 }
 }  // namespace detail
 
+/* --- script debug snapshots --- */
+
+struct ScriptDebugSnapshot
+{
+    bool valid = false;
+    int line = 0;
+    int frame = 0;
+    int hit_count = 0;
+    std::string error;
+    std::vector<std::pair<std::string, std::string>> values;
+};
+
+inline std::string FormatDebugVariables(const std::vector<std::string>& variables)
+{
+    std::string out;
+    for (std::size_t i = 0; i < variables.size(); ++i)
+    {
+        if (i != 0u)
+        {
+            out.push_back(',');
+        }
+        out += variables[i];
+    }
+    return out;
+}
+
+inline void ParseDebugSnapshot(const std::string& text, ScriptDebugSnapshot& out)
+{
+    out = ScriptDebugSnapshot();
+    std::size_t begin = 0;
+    while (begin < text.size())
+    {
+        std::size_t end = text.find('\n', begin);
+        if (end == std::string::npos)
+        {
+            end = text.size();
+        }
+        const std::string line = text.substr(begin, end - begin);
+        begin = end + 1u;
+        if (line.empty())
+        {
+            continue;
+        }
+        if (line.rfind("var\t", 0u) == 0u)
+        {
+            const std::size_t name_begin = 4u;
+            const std::size_t tab = line.find('\t', name_begin);
+            if (tab != std::string::npos)
+            {
+                out.values.emplace_back(line.substr(name_begin, tab - name_begin), line.substr(tab + 1u));
+            }
+            continue;
+        }
+        const std::size_t eq = line.find('=');
+        if (eq == std::string::npos)
+        {
+            continue;
+        }
+        const std::string key = line.substr(0, eq);
+        const std::string value = line.substr(eq + 1u);
+        if (key == "valid")
+        {
+            out.valid = value == "1";
+        }
+        else if (key == "line")
+        {
+            out.line = std::atoi(value.c_str());
+        }
+        else if (key == "frame")
+        {
+            out.frame = std::atoi(value.c_str());
+        }
+        else if (key == "hits")
+        {
+            out.hit_count = std::atoi(value.c_str());
+        }
+        else if (key == "error")
+        {
+            out.error = value;
+        }
+    }
+}
+
 /* --- core script lifecycle --- */
 
 inline bool LoadString(const char* id, const char* source)
@@ -251,6 +336,83 @@ inline bool LoadFile(const char* id, const char* path)
     call.str(id).str(path);
     int result = 0;
     return call.exec(&result) == DISTIMGUI_CALL_OK && result != 0;
+}
+
+inline bool LoadStringDebug(const char* id, const char* source, bool enabled, int line, const char* variables)
+{
+    int enabled_value = enabled ? 1 : 0;
+    detail::Call call(Module(), "LoadStringDebug");
+    call.str(id).str(source).i(&enabled_value).i(&line).str(variables != nullptr ? variables : "");
+    int result = 0;
+    return call.exec(&result) == DISTIMGUI_CALL_OK && result != 0;
+}
+
+inline bool LoadStringDebug(const char* id, const char* source, bool enabled, int line, const std::vector<std::string>& variables)
+{
+    const std::string joined = FormatDebugVariables(variables);
+    return LoadStringDebug(id, source, enabled, line, joined.c_str());
+}
+
+inline bool LoadFileDebug(const char* id, const char* path, bool enabled, int line, const char* variables)
+{
+    int enabled_value = enabled ? 1 : 0;
+    detail::Call call(Module(), "LoadFileDebug");
+    call.str(id).str(path).i(&enabled_value).i(&line).str(variables != nullptr ? variables : "");
+    int result = 0;
+    return call.exec(&result) == DISTIMGUI_CALL_OK && result != 0;
+}
+
+inline bool LoadFileDebug(const char* id, const char* path, bool enabled, int line, const std::vector<std::string>& variables)
+{
+    const std::string joined = FormatDebugVariables(variables);
+    return LoadFileDebug(id, path, enabled, line, joined.c_str());
+}
+
+inline bool ScriptSetDebug(const char* id, bool enabled, int line, const char* variables)
+{
+    int enabled_value = enabled ? 1 : 0;
+    detail::Call call(Module(), "ScriptSetDebug");
+    call.str(id).i(&enabled_value).i(&line).str(variables != nullptr ? variables : "");
+    int result = 0;
+    return call.exec(&result) == DISTIMGUI_CALL_OK && result != 0;
+}
+
+inline bool ScriptSetDebug(const char* id, bool enabled, int line, const std::vector<std::string>& variables)
+{
+    const std::string joined = FormatDebugVariables(variables);
+    return ScriptSetDebug(id, enabled, line, joined.c_str());
+}
+
+inline bool ScriptReloadFileDebug(const char* id, const char* path, bool enabled, int line, const char* variables)
+{
+    int enabled_value = enabled ? 1 : 0;
+    detail::Call call(Module(), "ScriptReloadFileDebug");
+    call.str(id).str(path).i(&enabled_value).i(&line).str(variables != nullptr ? variables : "");
+    int result = 0;
+    return call.exec(&result) == DISTIMGUI_CALL_OK && result != 0;
+}
+
+inline bool ScriptReloadFileDebug(const char* id, const char* path, bool enabled, int line, const std::vector<std::string>& variables)
+{
+    const std::string joined = FormatDebugVariables(variables);
+    return ScriptReloadFileDebug(id, path, enabled, line, joined.c_str());
+}
+
+inline bool ScriptGetDebugSnapshot(const char* id, ScriptDebugSnapshot* out)
+{
+    if (out == nullptr)
+    {
+        return false;
+    }
+    *out = ScriptDebugSnapshot();
+    const char* args[1] = {id != nullptr ? id : ""};
+    const std::string text = detail::ReadString("ScriptGetDebugSnapshot", args, 1u);
+    if (text.empty())
+    {
+        return false;
+    }
+    ParseDebugSnapshot(text, *out);
+    return true;
 }
 
 inline bool CompileScript(const char* id)

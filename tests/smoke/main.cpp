@@ -255,6 +255,52 @@ int main(int argc, char** argv)
     CHECK(DistImGuiLua::UnloadScript("second"), "second script unloads");
     CHECK(!DistImGuiLua::ExecScript("second"), "unloaded script cannot execute");
 
+    // 10. Debug instrumentation and snapshots.
+    const char* debug_source = "local a = 10\n"
+                               "local b = 'hi'\n"
+                               "debug_saved = 7\n"
+                               "local c = nil\n";
+    CHECK(DistImGuiLua::LoadStringDebug("debug", debug_source, true, 4, "a,b,c"), "LoadStringDebug");
+    CHECK(DistImGuiLua::ExecScript("debug"), "debug script executes");
+    DistImGuiLua::ScriptDebugSnapshot snapshot;
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug", &snapshot), "debug snapshot available");
+    CHECK(snapshot.valid && snapshot.line == 4 && snapshot.values.size() == 3u, "debug snapshot metadata");
+    if (snapshot.values.size() == 3u)
+    {
+        CHECK(snapshot.values[0].first == "a" && snapshot.values[0].second == "10", "debug captures a");
+        CHECK(snapshot.values[1].first == "b" && snapshot.values[1].second == "hi", "debug captures b");
+        CHECK(snapshot.values[2].first == "c" && snapshot.values[2].second == "nil", "debug captures c");
+    }
+    CHECK(DistImGuiLua::ScriptSetDebug("debug", true, 3, "debug_saved"), "ScriptSetDebug preserves environment");
+    CHECK(DistImGuiLua::ExecScript("debug"), "debug script executes after recompile");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug", &snapshot), "debug snapshot after recompile");
+    CHECK(snapshot.valid && snapshot.line == 3 && snapshot.values.size() == 1u, "debug snapshot after recompile metadata");
+    if (!snapshot.values.empty())
+    {
+        CHECK(snapshot.values[0].first == "debug_saved" && snapshot.values[0].second == "7", "debug captures recompiled variable");
+    }
+    CHECK(DistImGuiLua::ExecScript("debug"), "environment state survives debug recompile");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug", &snapshot) && snapshot.frame >= 3, "debug frame counter advances");
+    CHECK(!DistImGuiLua::ScriptSetDebug("debug", true, 4, "1bad-name"), "invalid debug variable rejected");
+    CHECK(!DistImGuiLua::ScriptSetDebug("debug", true, 99, "a"), "debug line outside script rejected");
+    CHECK(DistImGuiLua::ExecScript("debug"), "failed debug config leaves old chunk running");
+
+    WriteFile(trusted / "debugfile.lua", "local value = 1\nendline = value\n");
+    CHECK(DistImGuiLua::LoadFileDebug("debugfile", "debugfile.lua", true, 1, "value"), "LoadFileDebug");
+    CHECK(DistImGuiLua::ExecScript("debugfile"), "debug file executes");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debugfile", &snapshot) && snapshot.valid && snapshot.values.size() == 1u &&
+              snapshot.values[0].second == "1",
+          "debug file snapshot");
+    WriteFile(trusted / "debugfile.lua", "local value = 2\nendline = value\n");
+    CHECK(DistImGuiLua::ScriptReloadFileDebug("debugfile", "debugfile.lua", true, 2, "endline"), "ScriptReloadFileDebug");
+    CHECK(DistImGuiLua::ExecScript("debugfile"), "reloaded debug file executes");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debugfile", &snapshot) && snapshot.valid && snapshot.values.size() == 1u &&
+              snapshot.values[0].second == "2",
+          "reloaded file snapshot");
+    CHECK(DistImGuiLua::ScriptSetDebug("debug", false, 0, ""), "disable debug");
+    CHECK(DistImGuiLua::ExecScript("debug"), "script runs with debug disabled");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug", &snapshot) && !snapshot.valid, "snapshot cleared when debug disabled");
+
     CHECK(DistImGuiLua::ClearScripts(), "clear scripts");
 
 #if defined(LUA_TEST_IPLUGIN)

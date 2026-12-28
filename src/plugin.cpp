@@ -127,6 +127,104 @@ int32_t AdaptLoadFile(ADAPTER_ARGS)
     return DISTIMGUI_CALL_OK;
 }
 
+int32_t AdaptLoadStringDebug(ADAPTER_ARGS)
+{
+    if (const int32_t code = CheckArgCount(count, 5u); code != DISTIMGUI_CALL_OK)
+    {
+        return code;
+    }
+    const char* id = nullptr;
+    const char* source = nullptr;
+    int enabled = 0;
+    int line = 0;
+    const char* variables = nullptr;
+    if (!ArgString(args[0], &id) || !ArgString(args[1], &source) || !ArgInt(args[2], &enabled) || !ArgInt(args[3], &line) ||
+        !ArgString(args[4], &variables))
+    {
+        return DISTIMGUI_CALL_KIND_MISMATCH;
+    }
+    SetResult(result, distimgui_lua::LoadStringDebug(id, source, enabled != 0, line, variables) ? 1 : 0);
+    return DISTIMGUI_CALL_OK;
+}
+
+int32_t AdaptLoadFileDebug(ADAPTER_ARGS)
+{
+    if (const int32_t code = CheckArgCount(count, 5u); code != DISTIMGUI_CALL_OK)
+    {
+        return code;
+    }
+    const char* id = nullptr;
+    const char* path = nullptr;
+    int enabled = 0;
+    int line = 0;
+    const char* variables = nullptr;
+    if (!ArgString(args[0], &id) || !ArgString(args[1], &path) || !ArgInt(args[2], &enabled) || !ArgInt(args[3], &line) ||
+        !ArgString(args[4], &variables))
+    {
+        return DISTIMGUI_CALL_KIND_MISMATCH;
+    }
+    SetResult(result, distimgui_lua::LoadFileDebug(id, path, enabled != 0, line, variables) ? 1 : 0);
+    return DISTIMGUI_CALL_OK;
+}
+
+int32_t AdaptScriptSetDebug(ADAPTER_ARGS)
+{
+    if (const int32_t code = CheckArgCount(count, 4u); code != DISTIMGUI_CALL_OK)
+    {
+        return code;
+    }
+    const char* id = nullptr;
+    int enabled = 0;
+    int line = 0;
+    const char* variables = nullptr;
+    if (!ArgString(args[0], &id) || !ArgInt(args[1], &enabled) || !ArgInt(args[2], &line) || !ArgString(args[3], &variables))
+    {
+        return DISTIMGUI_CALL_KIND_MISMATCH;
+    }
+    SetResult(result, distimgui_lua::ScriptSetDebug(id, enabled != 0, line, variables) ? 1 : 0);
+    return DISTIMGUI_CALL_OK;
+}
+
+int32_t AdaptScriptReloadFileDebug(ADAPTER_ARGS)
+{
+    if (const int32_t code = CheckArgCount(count, 5u); code != DISTIMGUI_CALL_OK)
+    {
+        return code;
+    }
+    const char* id = nullptr;
+    const char* path = nullptr;
+    int enabled = 0;
+    int line = 0;
+    const char* variables = nullptr;
+    if (!ArgString(args[0], &id) || !ArgString(args[1], &path) || !ArgInt(args[2], &enabled) || !ArgInt(args[3], &line) ||
+        !ArgString(args[4], &variables))
+    {
+        return DISTIMGUI_CALL_KIND_MISMATCH;
+    }
+    SetResult(result, distimgui_lua::ScriptReloadFileDebug(id, path, enabled != 0, line, variables) ? 1 : 0);
+    return DISTIMGUI_CALL_OK;
+}
+
+int32_t AdaptScriptGetDebugSnapshot(ADAPTER_ARGS)
+{
+    if (const int32_t code = CheckArgCount(count, 2u); code != DISTIMGUI_CALL_OK)
+    {
+        return code;
+    }
+    const char* id = nullptr;
+    if (!ArgString(args[0], &id))
+    {
+        return DISTIMGUI_CALL_KIND_MISMATCH;
+    }
+    std::string snapshot;
+    if (!distimgui_lua::ScriptGetDebugSnapshotText(id, snapshot))
+    {
+        SetResult(result, 0);
+        return DISTIMGUI_CALL_OK;
+    }
+    return WriteString(snapshot, &args[1], result);
+}
+
 int32_t AdaptCompileScript(ADAPTER_ARGS)
 {
     if (const int32_t code = CheckArgCount(count, 1u); code != DISTIMGUI_CALL_OK)
@@ -467,6 +565,8 @@ int32_t AdaptLastErrorForScript(ADAPTER_ARGS)
 }
 
 const uint32_t kKindsStrStr[] = {DISTIMGUI_ARG_STR, DISTIMGUI_ARG_STR};
+const uint32_t kKindsStrStrIntIntStr[] = {DISTIMGUI_ARG_STR, DISTIMGUI_ARG_STR, DISTIMGUI_ARG_INT, DISTIMGUI_ARG_INT, DISTIMGUI_ARG_STR};
+const uint32_t kKindsStrIntIntStr[] = {DISTIMGUI_ARG_STR, DISTIMGUI_ARG_INT, DISTIMGUI_ARG_INT, DISTIMGUI_ARG_STR};
 const uint32_t kKindsStr[] = {DISTIMGUI_ARG_STR};
 const uint32_t kKindsNone[] = {DISTIMGUI_ARG_INT};
 const uint32_t kKindsPtr[] = {DISTIMGUI_ARG_PTR};
@@ -481,6 +581,11 @@ const uint32_t kKindsStrBuf[] = {DISTIMGUI_ARG_STR, DISTIMGUI_ARG_BUF};
 const distimgui_tunnel_entry kEntries[] = {
     {"LoadString", 2u, 2u, 1u, kKindsStrStr, &AdaptLoadString},
     {"LoadFile", 2u, 2u, 1u, kKindsStrStr, &AdaptLoadFile},
+    {"LoadStringDebug", 5u, 5u, 1u, kKindsStrStrIntIntStr, &AdaptLoadStringDebug},
+    {"LoadFileDebug", 5u, 5u, 1u, kKindsStrStrIntIntStr, &AdaptLoadFileDebug},
+    {"ScriptSetDebug", 4u, 4u, 1u, kKindsStrIntIntStr, &AdaptScriptSetDebug},
+    {"ScriptReloadFileDebug", 5u, 5u, 1u, kKindsStrStrIntIntStr, &AdaptScriptReloadFileDebug},
+    {"ScriptGetDebugSnapshot", 2u, 2u, 1u, kKindsStrBuf, &AdaptScriptGetDebugSnapshot},
     {"CompileScript", 1u, 1u, 1u, kKindsStr, &AdaptCompileScript},
     {"ExecScript", 1u, 1u, 1u, kKindsStr, &AdaptExecScript},
     {"UnloadScript", 1u, 1u, 1u, kKindsStr, &AdaptUnloadScript},
@@ -523,6 +628,23 @@ const char* PluginManifest()
             .capability("widgets", "false")
             .widget("lua", "LoadString", "str,str", 2, 2, "bool", "Load and compile a script from a string")
             .widget("lua", "LoadFile", "str,str", 2, 2, "bool", "Load and compile a script from a trusted file")
+            .widget("lua", "LoadStringDebug", "str,str,int,int,str", 5, 5, "bool", "Load a script with optional debug line instrumentation")
+            .widget("lua", "LoadFileDebug", "str,str,int,int,str", 5, 5, "bool", "Load a trusted file with optional debug line instrumentation")
+            .widget("lua",
+                    "ScriptSetDebug",
+                    "str,int,int,str",
+                    4,
+                    4,
+                    "bool",
+                    "Recompile a script with debug instrumentation while keeping its environment")
+            .widget("lua",
+                    "ScriptReloadFileDebug",
+                    "str,str,int,int,str",
+                    5,
+                    5,
+                    "bool",
+                    "Reload a trusted file and recompile with debug instrumentation while keeping its environment")
+            .widget("lua", "ScriptGetDebugSnapshot", "str,buf", 2, 2, "int", "Read the latest debug variable snapshot for a script")
             .widget("lua", "CompileScript", "str", 1, 1, "bool", "Recompile a loaded script with its current configuration")
             .widget("lua", "ExecScript", "str", 1, 1, "bool", "Execute a script (typically once per frame)")
             .widget("lua", "UnloadScript", "str", 1, 1, "bool", "Unload a script")

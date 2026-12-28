@@ -45,6 +45,12 @@ initially compiled restricted script is executed. `ExecScript` is intended to be
 host's ImGui frame and executes the script chunk every call. See [doc/usage.md](doc/usage.md) for
 the complete API reference and [doc/sandbox.md](doc/sandbox.md) for the isolation rules.
 
+Optional line debugging is off by default and does not use per-instruction hooks: the host selects
+a source line and watched variable names when loading or recompiling (`LoadStringDebug`,
+`LoadFileDebug`, `ScriptSetDebug`, `ScriptReloadFileDebug`), values are captured as strings after
+that line, and `ScriptGetDebugSnapshot` returns them. Recompiling keeps the script environment and
+loaded native modules; see "Script debugging" in [doc/usage.md](doc/usage.md).
+
 ## Sandbox defaults
 
 - One shared `lua_State`, separate environment table per script id.
