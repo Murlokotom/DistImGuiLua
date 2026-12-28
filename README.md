@@ -48,7 +48,8 @@ the complete API reference and [doc/sandbox.md](doc/sandbox.md) for the isolatio
 Optional line debugging is off by default and does not use per-instruction hooks: the host selects
 a source line and watched variable names when loading or recompiling (`LoadStringDebug`,
 `LoadFileDebug`, `ScriptSetDebug`, `ScriptReloadFileDebug`), values are captured as strings after
-that line, and `ScriptGetDebugSnapshot` returns them. Recompiling keeps the script environment and
+that line (scalars and bounded partial tables/arrays, with cycle/depth guards), and
+`ScriptGetDebugSnapshot` returns them. Recompiling keeps the script environment and
 loaded native modules; see "Script debugging" in [doc/usage.md](doc/usage.md).
 
 ## Sandbox defaults

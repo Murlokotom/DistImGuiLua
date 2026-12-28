@@ -313,6 +313,36 @@ int main(int argc, char** argv)
     CHECK(DistImGuiLua::ExecScript("debug"), "script runs with debug disabled");
     CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug", &snapshot) && !snapshot.valid, "snapshot cleared when debug disabled");
 
+    const char* table_source = "local arr = {10, 20, 30}\n"
+                               "local map = {name = 'demo', count = 2, items = arr, flag = true}\n"
+                               "map['hello world'] = 5\n"
+                               "map.self = map\n"
+                               "local big = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}\n"
+                               "local deep = {inner = {deep = {x = 1}}}\n"
+                               "local f = function() end\n"
+                               "local captured = true\n";
+    CHECK(DistImGuiLua::LoadStringDebug("debug_tables", table_source, true, 8, "arr,map,big"), "LoadStringDebug tables");
+    CHECK(DistImGuiLua::ExecScript("debug_tables"), "table debug script executes");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug_tables", &snapshot) && snapshot.valid && snapshot.values.size() == 3u,
+          "table debug snapshot available");
+    if (snapshot.values.size() == 3u)
+    {
+        CHECK(snapshot.values[0].second == "{10, 20, 30}", "array formatted as Lua sequence");
+        CHECK(snapshot.values[1].second == "{count=2, flag=true, [\"hello world\"]=5, items={10, 20, 30}, name=\"demo\", self=<cycle>}",
+              "map formatted with sorted keys and cycle marker");
+        CHECK(snapshot.values[2].second == "{1, 2, 3, 4, 5, 6, 7, 8, ...}", "large array truncated");
+    }
+    CHECK(DistImGuiLua::LoadStringDebug("debug_tables2", table_source, true, 8, "deep,f,missing"), "LoadStringDebug nested");
+    CHECK(DistImGuiLua::ExecScript("debug_tables2"), "nested debug script executes");
+    CHECK(DistImGuiLua::ScriptGetDebugSnapshot("debug_tables2", &snapshot) && snapshot.valid && snapshot.values.size() == 3u,
+          "nested debug snapshot available");
+    if (snapshot.values.size() == 3u)
+    {
+        CHECK(snapshot.values[0].second == "{inner={deep={...}}}", "deep nesting truncated with ellipsis");
+        CHECK(snapshot.values[1].second == "function", "function value reported by type");
+        CHECK(snapshot.values[2].second == "nil", "missing value reported as nil");
+    }
+
     CHECK(DistImGuiLua::ClearScripts(), "clear scripts");
 
 #if defined(LUA_TEST_IPLUGIN)

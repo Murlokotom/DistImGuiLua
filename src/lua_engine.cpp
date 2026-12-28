@@ -727,9 +727,8 @@ bool BuildInstrumentedSource(
         }
         debug_statement += "[\"";
         debug_statement += variables[i];
-        debug_statement += "\"]=tostring(";
+        debug_statement += "\"]=";
         debug_statement += variables[i];
-        debug_statement += ")";
     }
     debug_statement += "}) end";
     out = prefix;
@@ -776,6 +775,250 @@ std::string SanitizeDebugValue(const std::string& value)
     return out;
 }
 
+const int kDebugMaxDepth = 2;
+const std::size_t kDebugMaxTableItems = 8u;
+const std::size_t kDebugMaxTableScan = 256u;
+const std::size_t kDebugMaxNestedString = 80u;
+
+std::string FormatDebugNumber(lua_Number value)
+{
+    char buffer[64];
+    std::snprintf(buffer, sizeof(buffer), "%.14g", static_cast<double>(value));
+    return std::string(buffer);
+}
+
+std::string FormatDebugString(const char* data, std::size_t length, bool quote)
+{
+    if (data == nullptr)
+    {
+        return quote ? "\"\"" : std::string();
+    }
+    if (!quote)
+    {
+        return std::string(data, length);
+    }
+    std::string out;
+    out.push_back('"');
+    const std::size_t limit = std::min(length, kDebugMaxNestedString);
+    for (std::size_t i = 0; i < limit; ++i)
+    {
+        const unsigned char c = static_cast<unsigned char>(data[i]);
+        switch (c)
+        {
+            case '\\':
+                out += "\\\\";
+                break;
+            case '"':
+                out += "\\\"";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (c < 0x20u)
+                {
+                    char escaped[8];
+                    std::snprintf(escaped, sizeof(escaped), "\\x%02x", static_cast<unsigned int>(c));
+                    out += escaped;
+                }
+                else
+                {
+                    out.push_back(static_cast<char>(c));
+                }
+                break;
+        }
+    }
+    if (length > limit)
+    {
+        out += "...";
+    }
+    out.push_back('"');
+    return out;
+}
+
+std::string FormatLuaDebugValue(lua_State* L, int index, int depth, std::vector<const void*>& seen, bool top_level);
+
+struct DebugTableEntry
+{
+    int key_kind = 0;  // 0 number, 1 string, 2 boolean, 3 other
+    double number_key = 0.0;
+    bool bool_key = false;
+    std::string string_key;
+    std::string key_text;
+    long long array_index = 0;
+    bool is_integer_key = false;
+    std::string value_text;
+};
+
+bool DebugTableEntryLess(const DebugTableEntry& a, const DebugTableEntry& b)
+{
+    if (a.key_kind != b.key_kind)
+    {
+        return a.key_kind < b.key_kind;
+    }
+    if (a.key_kind == 0)
+    {
+        return a.number_key < b.number_key;
+    }
+    if (a.key_kind == 1)
+    {
+        return a.string_key < b.string_key;
+    }
+    if (a.key_kind == 2)
+    {
+        return a.bool_key < b.bool_key;
+    }
+    return a.key_text < b.key_text;
+}
+
+std::string FormatLuaDebugTable(lua_State* L, int table_index, int depth, std::vector<const void*>& seen)
+{
+    std::vector<DebugTableEntry> entries;
+    bool scan_truncated = false;
+    lua_pushnil(L);
+    while (lua_next(L, table_index) != 0)
+    {
+        if (entries.size() >= kDebugMaxTableScan)
+        {
+            scan_truncated = true;
+            lua_pop(L, 1);  // value
+            lua_pop(L, 1);  // key
+            break;
+        }
+        DebugTableEntry entry;
+        const int key_type = lua_type(L, -2);
+        if (key_type == LUA_TNUMBER)
+        {
+            entry.key_kind = 0;
+            const lua_Number number_key = lua_tonumber(L, -2);
+            entry.number_key = static_cast<double>(number_key);
+            entry.key_text = "[" + FormatDebugNumber(number_key) + "]";
+            if (std::floor(entry.number_key) == entry.number_key && entry.number_key >= 1.0 && entry.number_key <= 1000000.0)
+            {
+                entry.is_integer_key = true;
+                entry.array_index = static_cast<long long>(entry.number_key);
+            }
+        }
+        else if (key_type == LUA_TSTRING)
+        {
+            entry.key_kind = 1;
+            std::size_t length = 0;
+            const char* text = lua_tolstring(L, -2, &length);
+            entry.string_key.assign(text != nullptr ? text : "", text != nullptr ? length : 0u);
+            if (IsDebugIdentifier(entry.string_key))
+            {
+                entry.key_text = entry.string_key;
+            }
+            else
+            {
+                entry.key_text = "[" + FormatDebugString(entry.string_key.data(), entry.string_key.size(), true) + "]";
+            }
+        }
+        else if (key_type == LUA_TBOOLEAN)
+        {
+            entry.key_kind = 2;
+            entry.bool_key = lua_toboolean(L, -2) != 0;
+            entry.key_text = entry.bool_key ? "[true]" : "[false]";
+        }
+        else
+        {
+            entry.key_kind = 3;
+            entry.key_text = std::string("[") + lua_typename(L, key_type) + "]";
+        }
+        entry.value_text = FormatLuaDebugValue(L, lua_gettop(L), depth + 1, seen, false);
+        lua_pop(L, 1);  // value
+        entries.push_back(std::move(entry));
+    }
+
+    std::sort(entries.begin(), entries.end(), DebugTableEntryLess);
+    bool is_array = !entries.empty();
+    if (is_array)
+    {
+        for (std::size_t i = 0; i < entries.size(); ++i)
+        {
+            if (entries[i].key_kind != 0 || !entries[i].is_integer_key || entries[i].array_index != static_cast<long long>(i + 1u))
+            {
+                is_array = false;
+                break;
+            }
+        }
+    }
+    const bool truncated = scan_truncated || entries.size() > kDebugMaxTableItems;
+    const std::size_t shown = std::min(entries.size(), kDebugMaxTableItems);
+    std::string out = "{";
+    for (std::size_t i = 0; i < shown; ++i)
+    {
+        if (i != 0u)
+        {
+            out += ", ";
+        }
+        if (!is_array)
+        {
+            out += entries[i].key_text;
+            out.push_back('=');
+        }
+        out += entries[i].value_text;
+    }
+    if (truncated)
+    {
+        if (shown != 0u)
+        {
+            out += ", ";
+        }
+        out += "...";
+    }
+    out.push_back('}');
+    return out;
+}
+
+std::string FormatLuaDebugValue(lua_State* L, int index, int depth, std::vector<const void*>& seen, bool top_level)
+{
+    const int abs_index = AbsIndex(L, index);
+    const int type = lua_type(L, abs_index);
+    switch (type)
+    {
+        case LUA_TNIL:
+            return "nil";
+        case LUA_TBOOLEAN:
+            return lua_toboolean(L, abs_index) != 0 ? "true" : "false";
+        case LUA_TNUMBER:
+            return FormatDebugNumber(lua_tonumber(L, abs_index));
+        case LUA_TSTRING:
+        {
+            std::size_t length = 0;
+            const char* data = lua_tolstring(L, abs_index, &length);
+            return FormatDebugString(data, length, !top_level);
+        }
+        case LUA_TTABLE:
+        {
+            if (depth >= kDebugMaxDepth)
+            {
+                return "{...}";
+            }
+            const void* pointer = lua_topointer(L, abs_index);
+            for (const void* existing : seen)
+            {
+                if (existing == pointer)
+                {
+                    return "<cycle>";
+                }
+            }
+            seen.push_back(pointer);
+            std::string text = FormatLuaDebugTable(L, abs_index, depth, seen);
+            seen.pop_back();
+            return text;
+        }
+        default:
+            return lua_typename(L, type);
+    }
+}
+
 int LuaDebugCapture(lua_State* L)
 {
     Script* script = ScriptFromUpvalue(L);
@@ -797,20 +1040,8 @@ int LuaDebugCapture(lua_State* L)
     for (const std::string& name : script->debug_variables)
     {
         lua_getfield(L, 1, name.c_str());
-        std::string value;
-        if (lua_isstring(L, -1) || lua_isnumber(L, -1))
-        {
-            std::size_t length = 0;
-            const char* text = lua_tolstring(L, -1, &length);
-            if (text != nullptr)
-            {
-                value.assign(text, length);
-            }
-        }
-        else
-        {
-            value = luaL_typename(L, -1);
-        }
+        std::vector<const void*> seen;
+        const std::string value = FormatLuaDebugValue(L, lua_gettop(L), 0, seen, true);
         lua_pop(L, 1);
         script->debug_values.emplace_back(name, SanitizeDebugValue(value));
     }

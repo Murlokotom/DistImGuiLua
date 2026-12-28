@@ -68,14 +68,20 @@ if (DistImGuiLua::ScriptGetDebugSnapshot("main", &snap) && snap.valid)
   `nil`). Debug is off by default.
 - With debugging enabled, compilation instruments the original source by inserting one statement
   immediately after the chosen source line:
-  `do __distimgui_debug_capture({["x"]=tostring(x), ...}) end`. The original source stays intact
+  `do __distimgui_debug_capture({["x"]=x, ...}) end`. The original source stays intact
   in the script record (`source` is never replaced by the instrumented text) and compile/runtime
   errors are mapped back to the original line numbers. The statement is only injected after a line,
   so debug lines inside an unfinished multi-line expression fail to compile and leave the previous
   working chunk active; line 1..line_count is validated.
 - The capture function is a C closure per script. It runs at most once per `ExecScript` call (first
-  hit), fills the snapshot with `tostring(variable)` values (truncated/normalized to 4 KiB per
-  value; non-strings are not serialized recursively), and increments `hit_count` on every hit.
+  hit), fills the snapshot with string representations of the watched values, and increments
+  `hit_count` on every hit. Scalars use their usual textual form (`nil`, booleans, numbers, raw
+  top-level strings); tables are formatted with a bounded recursive serializer: up to 2 levels
+  deep, up to 8 entries per table (`...` when truncated), sorted keys, Lua sequence syntax for
+  contiguous 1..N arrays (`{10, 20, 30}`), `key=value` maps (`{counter=5, name="demo"}`), quoted
+  nested strings (escaped and capped at 80 characters), `<cycle>` for self-references/cycles and
+  `{...}` for tables beyond the depth limit. Functions/userdata/threads are shown by type name.
+  Each value is normalized and capped at 4 KiB; missing variables capture as `nil`.
 - `ScriptDebugSnapshot` is `{ valid, line, frame, hit_count, error, values }`; `line` is the original
   debug line, `frame` is the execution counter of the script (persists across recompiles).
 - `ScriptSetDebug` and `ScriptReloadFileDebug` recompile the script in its **existing environment**:
@@ -87,8 +93,8 @@ if (DistImGuiLua::ScriptGetDebugSnapshot("main", &snap) && snap.valid)
   (`LoadStringDebug`, `LoadFileDebug`, `ScriptSetDebug`, `ScriptReloadFileDebug`,
   `ScriptGetDebugSnapshot` with a `buf` output).
 
-The `example/hard` (`usertest`) host demonstrates the feature: its debugger window edits
-`usertest.lua` with `DistImGuiColorTextEdit`, sets the debug line, edits watched variables, saves or
+The standalone `usertest` project (workspace root) demonstrates the feature: its debugger window edits
+`usertest.lua` with `DistImGuiColorTextEdit`, sets the debug line, edits up to three watched variables, saves or
 applies the script, highlights the debug line with a ColorTextEdit marker, and displays the
 captured values. `Apply & reload` writes the editor text and calls `ScriptReloadFileDebug` so the
 Lua environment and loaded native modules survive the reload.
