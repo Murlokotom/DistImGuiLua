@@ -191,5 +191,5 @@ names (`imgui.WindowFlags_NoTitleBar` and `imgui.ImGuiWindowFlags_NoTitleBar`).
 tables, sandbox library restrictions, path/symlink/bytecode policy, per-script permissions,
 memory/time limits, Lua module loading, native module loading through host services v6, debug
 instrumentation/snapshots (including environment-preserving recompile and error mapping), and
-script unload. `examples/lua_demo` is a minimal Runner application using the platform-default
+script unload. `examples/simple` is a minimal Runner application using the platform-default
 backend (IPLUGIN mode takes the plugin DLL path as its argument).

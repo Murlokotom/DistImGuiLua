@@ -1,4 +1,4 @@
-function(distimgui_lua_demo_host target plugin_target is_iplugin)
+function(distimgui_lua_example_host target plugin_target is_iplugin)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     distimgui_copy_prefix_dlls(${target})
     target_link_libraries(${target} PRIVATE
@@ -27,15 +27,18 @@ function(distimgui_lua_demo_host target plugin_target is_iplugin)
 endfunction()
 
 if(STATIC)
-    add_executable(lua_demo_static lua_demo/main.cpp)
-    distimgui_lua_demo_host(lua_demo_static distimgui_lua_static FALSE)
+    add_executable(lua_example_simple_static simple/main.cpp)
+    distimgui_lua_example_host(lua_example_simple_static distimgui_lua_static FALSE)
 endif()
 if(SHARED)
-    add_executable(lua_demo_shared lua_demo/main.cpp)
-    distimgui_lua_demo_host(lua_demo_shared distimgui_lua_shared FALSE)
+    add_executable(lua_example_simple_shared simple/main.cpp)
+    distimgui_lua_example_host(lua_example_simple_shared distimgui_lua_shared FALSE)
 endif()
 if(IPLUGIN)
-    add_executable(lua_demo_iplugin lua_demo/main.cpp)
-    target_compile_definitions(lua_demo_iplugin PRIVATE DISTIMGUILUA_IPLUGIN=1)
-    distimgui_lua_demo_host(lua_demo_iplugin distimgui_lua_iplugin TRUE)
+    add_executable(lua_example_simple_iplugin simple/main.cpp)
+    target_compile_definitions(lua_example_simple_iplugin PRIVATE DISTIMGUILUA_IPLUGIN=1)
+    distimgui_lua_example_host(lua_example_simple_iplugin distimgui_lua_iplugin TRUE)
 endif()
+
+# examples/hard is a standalone project (it also needs DistImGuiColorTextEdit and a LuaJIT
+# debugger host); configure it directly, like distributed_imgui/example/hard.

@@ -84,7 +84,8 @@ include/distimgui_lua/lua.hpp   public mode-aware header
 src/                             plugin adapters, Lua engine/sandbox, ImGui bindings
 cmake/                           LuaJIT vendoring and package config
 tests/                           per-mode smoke/sandbox tests and fixture plugin
-examples/lua_demo/               minimal Runner example
+examples/simple/                 minimal Runner example (STATIC/SHARED/IPLUGIN)
+examples/hard/                   standalone script editor + debugger example (DistImGuiLua + ColorTextEdit)
 doc/                             usage, design and sandbox notes
 ```
 
