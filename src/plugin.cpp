@@ -5,7 +5,9 @@
 #include "lua_engine.h"
 #include "tunnel/distimgui_tunnel.h"
 
-#if !defined(DISTIMGUILUA_DIRECT)
+#if defined(DISTIMGUILUA_DIRECT)
+#include "host/distimgui_host_services.h"
+#else
 #include "host/distimgui_host.h"
 #include "sdk/distimgui_sdk.hpp"
 #endif
@@ -761,6 +763,16 @@ extern "C" DISTIMGUI_LUA_INVOKE_API int distimgui_lua_invoke(const char* functio
         }
     }
     return DISTIMGUI_CALL_UNKNOWN_FUNCTION;
+}
+
+extern "C" DISTIMGUI_LUA_INVOKE_API int distimgui_lua_register_tunnel()
+{
+    const distimgui_host_services* host = distimgui_host_services_instance();
+    if (host == nullptr || host->tunnel_register == nullptr)
+    {
+        return 1;
+    }
+    return host->tunnel_register(host->user, "lua", kEntries, static_cast<std::uint32_t>(sizeof(kEntries) / sizeof(kEntries[0]))) == 0 ? 0 : 1;
 }
 #endif
 }  // namespace

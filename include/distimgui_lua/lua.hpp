@@ -27,7 +27,8 @@
 #include "imgui.h"
 
 #if defined(DISTIMGUILUA_DIRECT)
-#include "tunnel/distimgui_tunnel.h"
+#include "distimgui_lua/engine.hpp"
+extern "C" int distimgui_lua_register_tunnel();
 #else
 #include "sdk/distimgui_client.hpp"
 #endif
@@ -39,10 +40,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#if defined(DISTIMGUILUA_DIRECT)
-extern "C" int distimgui_lua_invoke(const char* function, distimgui_arg* args, std::uint32_t count, std::int32_t* result);
-#endif
 
 namespace DistImGuiLua
 {
@@ -64,7 +61,7 @@ inline bool Available()
 inline bool Initialize()
 {
 #if defined(DISTIMGUILUA_DIRECT)
-    return true;
+    return distimgui_lua_register_tunnel() == 0;
 #else
     return Available();
 #endif
@@ -74,6 +71,7 @@ inline void Shutdown() {}
 
 namespace detail
 {
+#if !defined(DISTIMGUILUA_DIRECT)
 struct LogCallbackArg
 {
     void (*callback)(void* user, int level, const char* text);
@@ -83,66 +81,6 @@ struct LogCallbackArg
 class Call
 {
 public:
-#if defined(DISTIMGUILUA_DIRECT)
-    Call(const char* /*module*/, const char* function)
-        : function_(function)
-    {
-    }
-    Call& i(int* value)
-    {
-        return Push(DISTIMGUI_ARG_INT, value, 0u, 0u);
-    }
-    Call& f(float* value)
-    {
-        return Push(DISTIMGUI_ARG_FLOAT, value, 0u, 0u);
-    }
-    Call& d(double* value)
-    {
-        return Push(DISTIMGUI_ARG_DOUBLE, value, 0u, 0u);
-    }
-    Call& b(int* value)
-    {
-        return Push(DISTIMGUI_ARG_BOOL, value, 0u, 0u);
-    }
-    Call& str(const char* value)
-    {
-        return Push(DISTIMGUI_ARG_STR, const_cast<char*>(value), 0u, 0u);
-    }
-    Call& buf(char* value, std::uint32_t capacity)
-    {
-        return Push(DISTIMGUI_ARG_BUF, value, 0u, capacity);
-    }
-    Call& ptr(void* value)
-    {
-        return Push(DISTIMGUI_ARG_PTR, value, 0u, 0u);
-    }
-    int exec(int* result = nullptr)
-    {
-        return distimgui_lua_invoke(function_, args_.empty() ? nullptr : args_.data(), static_cast<std::uint32_t>(args_.size()), result);
-    }
-    const char* error() const
-    {
-        return "distimgui lua call failed";
-    }
-    static int describe(const char*, const char*, distimgui_signature*)
-    {
-        return DISTIMGUI_CALL_OK;
-    }
-
-private:
-    Call& Push(std::uint32_t kind, void* value, std::uint32_t count, std::uint32_t capacity)
-    {
-        distimgui_arg arg = {};
-        arg.kind = kind;
-        arg.count = count;
-        arg.value = value;
-        arg.capacity = capacity;
-        args_.push_back(arg);
-        return *this;
-    }
-    const char* function_;
-    std::vector<distimgui_arg> args_;
-#else
     Call(const char* module, const char* function)
         : call_(module, function)
     {
@@ -197,7 +135,6 @@ private:
 
 private:
     distimgui::client::Call call_;
-#endif
 };
 
 inline std::string ReadString(const char* function, const char* const* strings, std::uint32_t string_count)
@@ -235,6 +172,8 @@ inline std::string ReadString(const char* function, const char* const* strings, 
     }
     return std::string(heap.data());
 }
+#endif
+
 }  // namespace detail
 
 /* --- script debug snapshots --- */
@@ -320,6 +259,192 @@ inline void ParseDebugSnapshot(const std::string& text, ScriptDebugSnapshot& out
     }
 }
 
+#if defined(DISTIMGUILUA_DIRECT)
+/* --- direct calls into the linked distimgui_lua engine (STATIC/SHARED) --- */
+
+inline bool LoadString(const char* id, const char* source)
+{
+    return distimgui_lua::LoadString(id, source);
+}
+
+inline bool LoadFile(const char* id, const char* path)
+{
+    return distimgui_lua::LoadFile(id, path);
+}
+
+inline bool LoadStringDebug(const char* id, const char* source, bool enabled, int line, const char* variables)
+{
+    return distimgui_lua::LoadStringDebug(id, source, enabled, line, variables);
+}
+
+inline bool LoadStringDebug(const char* id, const char* source, bool enabled, int line, const std::vector<std::string>& variables)
+{
+    return distimgui_lua::LoadStringDebug(id, source, enabled, line, FormatDebugVariables(variables).c_str());
+}
+
+inline bool LoadFileDebug(const char* id, const char* path, bool enabled, int line, const char* variables)
+{
+    return distimgui_lua::LoadFileDebug(id, path, enabled, line, variables);
+}
+
+inline bool LoadFileDebug(const char* id, const char* path, bool enabled, int line, const std::vector<std::string>& variables)
+{
+    return distimgui_lua::LoadFileDebug(id, path, enabled, line, FormatDebugVariables(variables).c_str());
+}
+
+inline bool ScriptSetDebug(const char* id, bool enabled, int line, const char* variables)
+{
+    return distimgui_lua::ScriptSetDebug(id, enabled, line, variables);
+}
+
+inline bool ScriptSetDebug(const char* id, bool enabled, int line, const std::vector<std::string>& variables)
+{
+    return distimgui_lua::ScriptSetDebug(id, enabled, line, FormatDebugVariables(variables).c_str());
+}
+
+inline bool ScriptReloadFileDebug(const char* id, const char* path, bool enabled, int line, const char* variables)
+{
+    return distimgui_lua::ScriptReloadFileDebug(id, path, enabled, line, variables);
+}
+
+inline bool ScriptReloadFileDebug(const char* id, const char* path, bool enabled, int line, const std::vector<std::string>& variables)
+{
+    return distimgui_lua::ScriptReloadFileDebug(id, path, enabled, line, FormatDebugVariables(variables).c_str());
+}
+
+inline bool ScriptGetDebugSnapshot(const char* id, ScriptDebugSnapshot* out)
+{
+    if (out == nullptr)
+    {
+        return false;
+    }
+    *out = ScriptDebugSnapshot();
+    std::string text;
+    if (!distimgui_lua::ScriptGetDebugSnapshotText(id != nullptr ? id : "", text) || text.empty())
+    {
+        return false;
+    }
+    ParseDebugSnapshot(text, *out);
+    return true;
+}
+
+inline bool CompileScript(const char* id)
+{
+    return distimgui_lua::CompileScript(id);
+}
+
+inline bool ExecScript(const char* id)
+{
+    return distimgui_lua::ExecScript(id);
+}
+
+inline bool UnloadScript(const char* id)
+{
+    return distimgui_lua::UnloadScript(id);
+}
+
+inline bool ClearScripts()
+{
+    return distimgui_lua::ClearScripts();
+}
+
+using LogCallback = void (*)(void* user, int level, const char* text);
+
+inline void SetLogCallback(LogCallback callback, void* user = nullptr)
+{
+    distimgui_lua::SetLogCallback(callback, user);
+}
+
+inline void ClearTrustedPaths()
+{
+    distimgui_lua::ClearTrustedPaths();
+}
+
+inline bool AddTrustedPath(const char* path)
+{
+    return distimgui_lua::AddTrustedPath(path);
+}
+
+inline void SetRootPath(const char* path)
+{
+    distimgui_lua::SetRootPath(path);
+}
+
+inline void SetMemoryLimit(std::size_t bytes)
+{
+    distimgui_lua::SetMemoryLimit(bytes);
+}
+
+inline void SetExecTimeLimitMs(int milliseconds)
+{
+    distimgui_lua::SetExecTimeLimitMs(milliseconds);
+}
+
+inline void SetMaxScriptSize(std::size_t bytes)
+{
+    distimgui_lua::SetMaxScriptSize(bytes);
+}
+
+inline void SetMaxOutputSize(std::size_t bytes)
+{
+    distimgui_lua::SetMaxOutputSize(bytes);
+}
+
+inline void SetJitEnabled(bool enabled)
+{
+    distimgui_lua::SetJitEnabled(enabled);
+}
+
+inline void SetGlobalAllowFileAccess(bool allow)
+{
+    distimgui_lua::SetGlobalAllowFileAccess(allow);
+}
+
+inline void SetGlobalAllowLuaModules(bool allow)
+{
+    distimgui_lua::SetGlobalAllowLuaModules(allow);
+}
+
+inline void SetGlobalAllowNativeModules(bool allow)
+{
+    distimgui_lua::SetGlobalAllowNativeModules(allow);
+}
+
+inline bool ScriptSetAllowFileAccess(const char* id, bool allow)
+{
+    return distimgui_lua::ScriptSetAllowFileAccess(id, allow);
+}
+
+inline bool ScriptSetAllowLuaModules(const char* id, bool allow)
+{
+    return distimgui_lua::ScriptSetAllowLuaModules(id, allow);
+}
+
+inline bool ScriptSetAllowNativeModules(const char* id, bool allow)
+{
+    return distimgui_lua::ScriptSetAllowNativeModules(id, allow);
+}
+
+inline int LoadNativeModule(const char* script_id, const char* path)
+{
+    return distimgui_lua::LoadNativeModule(script_id, path);
+}
+
+inline bool UnloadNativeModule(const char* script_id, int module)
+{
+    return distimgui_lua::UnloadNativeModule(script_id, module);
+}
+
+inline std::string LastError()
+{
+    return distimgui_lua::LastError();
+}
+
+inline std::string LastErrorForScript(const char* id)
+{
+    return distimgui_lua::LastErrorForScript(id);
+}
+#else
 /* --- core script lifecycle --- */
 
 inline bool LoadString(const char* id, const char* source)
@@ -605,4 +730,5 @@ inline std::string LastErrorForScript(const char* id)
     const char* args[1] = {id != nullptr ? id : ""};
     return detail::ReadString("LastErrorForScript", args, 1u);
 }
+#endif
 }  // namespace DistImGuiLua

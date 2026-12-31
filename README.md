@@ -39,6 +39,13 @@ DistImGuiLua::CompileScript("demo");                // optional: recompile with 
 DistImGuiLua::ExecScript("demo");
 ```
 
+In `STATIC`/`SHARED` the public direct facade `include/distimgui_lua/engine.hpp` is also installed;
+it declares the `distimgui_lua::` engine functions (`LoadString`, `LoadFile`, `ExecScript`, ...)
+that the wrapper calls without tunnel serialization. The same functions remain reachable through
+`DistImGuiLua::*`, and `DistImGuiLua::Initialize()` registers the `lua` tunnel table idempotently
+for Lua/IPLUGIN-style dispatch (the direct wrappers do not call the tunnel). The `engine.hpp` header
+is only installed when `STATIC` or `SHARED` is enabled.
+
 `LoadString`/`LoadFile` compile immediately with the strictest defaults. Configuration functions
 can then extend one script and `CompileScript` recompiles it; if `CompileScript` is not called, the
 initially compiled restricted script is executed. `ExecScript` is intended to be called from the
@@ -80,7 +87,8 @@ by default and must be enabled globally or per script via `ScriptSetAllowNativeM
 ## Layout
 
 ```
-include/distimgui_lua/lua.hpp   public mode-aware header
+include/distimgui_lua/lua.hpp   public mode-aware header (wrapper API)
+include/distimgui_lua/engine.hpp public direct facade (installed for STATIC/SHARED)
 src/                             plugin adapters, Lua engine/sandbox, ImGui bindings
 cmake/                           LuaJIT vendoring and package config
 tests/                           per-mode smoke/sandbox tests and fixture plugin

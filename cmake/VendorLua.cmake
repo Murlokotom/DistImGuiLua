@@ -61,17 +61,19 @@ function(distimgui_lua_provide_luajit)
     set(_luajit_headers_inc "$<BUILD_INTERFACE:${_luajit_src}/src>;$<BUILD_INTERFACE:${_lua_build_bin}>;$<INSTALL_INTERFACE:include/luajit>")
     set_target_properties(libluajit PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${_luajit_headers_inc}")
     set_target_properties(luajit-header PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${_luajit_headers_inc}")
-    install(TARGETS libluajit luajit-header
-        EXPORT DistImGuiLuaTargets
-        ARCHIVE DESTINATION lib
-        LIBRARY DESTINATION lib
-        RUNTIME DESTINATION bin)
-    install(FILES
-        "${_luajit_src}/src/lua.h"
-        "${_luajit_src}/src/luaconf.h"
-        "${_luajit_src}/src/lualib.h"
-        "${_luajit_src}/src/lauxlib.h"
-        "${_lua_build_bin}/luajit.h"
-        DESTINATION include/luajit)
+    if(STATIC OR SHARED)
+        install(TARGETS libluajit luajit-header
+            EXPORT DistImGuiLuaTargets
+            ARCHIVE DESTINATION lib
+            LIBRARY DESTINATION lib
+            RUNTIME DESTINATION bin)
+        install(FILES
+            "${_luajit_src}/src/lua.h"
+            "${_luajit_src}/src/luaconf.h"
+            "${_luajit_src}/src/lualib.h"
+            "${_luajit_src}/src/lauxlib.h"
+            "${_lua_build_bin}/luajit.h"
+            DESTINATION include/luajit)
+    endif()
     set(DISTIMGUILUA_LUAJIT_BIN_DIR "${_lua_build_bin}" PARENT_SCOPE)
 endfunction()

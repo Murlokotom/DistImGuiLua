@@ -18,6 +18,11 @@ function(distimgui_lua_configure_target target mode)
         CXX_VISIBILITY_PRESET hidden
         VISIBILITY_INLINES_HIDDEN ON
         POSITION_INDEPENDENT_CODE ON)
+    if(mode STREQUAL "shared")
+        set_target_properties(${target} PROPERTIES
+            CXX_VISIBILITY_PRESET default
+            VISIBILITY_INLINES_HIDDEN OFF)
+    endif()
 endfunction()
 
 if(STATIC)
@@ -50,7 +55,7 @@ if(SHARED)
         DistImgui::dist_imgui_widget_tunnel
         DistImgui::dist_imgui_abi)
     if(WIN32)
-        target_link_options(distimgui_lua_shared PRIVATE -Wl,--enable-runtime-pseudo-reloc)
+        target_link_options(distimgui_lua_shared PRIVATE -Wl,--export-all-symbols -Wl,--enable-runtime-pseudo-reloc)
     else()
         target_link_options(distimgui_lua_shared PRIVATE -Wl,-z,defs)
     endif()

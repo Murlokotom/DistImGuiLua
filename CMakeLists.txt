@@ -149,7 +149,10 @@ install(TARGETS ${DISTIMGUILUA_INSTALL_TARGETS}
     ARCHIVE DESTINATION lib
     RUNTIME DESTINATION bin
     LIBRARY DESTINATION lib)
-install(DIRECTORY include/ DESTINATION include)
+install(DIRECTORY include/ DESTINATION include PATTERN "engine.hpp" EXCLUDE)
+if(STATIC OR SHARED)
+    install(FILES include/distimgui_lua/engine.hpp DESTINATION include/distimgui_lua)
+endif()
 install(EXPORT DistImGuiLuaTargets
     NAMESPACE DistImGuiLua::
     DESTINATION lib/cmake/DistImGuiLua)

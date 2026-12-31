@@ -10,6 +10,7 @@
 #include "host/distimgui_plugin.h"
 #include "loader/distimgui_loader.h"
 #include "renderer/distimgui_renderer_caps.h"
+#include "tunnel/distimgui_tunnel.h"
 
 #include <chrono>
 #include <cstdio>
@@ -18,9 +19,10 @@
 #include <fstream>
 #include <string>
 #include <vector>
-
 #if defined(LUA_TEST_IPLUGIN)
 #include "sdk/distimgui_client.hpp"
+#else
+#include "distimgui_lua/engine.hpp"
 #endif
 
 namespace
@@ -116,6 +118,19 @@ int main(int argc, char** argv)
 #endif
     CHECK(DistImGuiLua::Available(), "DistImGuiLua is available");
     CHECK(DistImGuiLua::Initialize(), "DistImGuiLua initialize");
+#if !defined(LUA_TEST_IPLUGIN)
+    CHECK(distimgui_lua::LastError().empty(), "public engine.hpp direct facade links and runs");
+    {
+        char buffer[256] = {};
+        distimgui_arg arg = {};
+        arg.kind = DISTIMGUI_ARG_BUF;
+        arg.value = buffer;
+        arg.capacity = sizeof(buffer);
+        int result = 0;
+        CHECK(distimgui_tunnel_dispatch("lua", "LastError", &arg, 1u, &result) == DISTIMGUI_CALL_OK,
+              "direct Initialize registers the lua tunnel table");
+    }
+#endif
     DistImGuiLua::SetLogCallback(&LogCallback, nullptr);
 
     // Temporary trusted tree.

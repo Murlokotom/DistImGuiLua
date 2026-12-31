@@ -10,7 +10,11 @@
 
 The host must be built with `DistImgui_IPLUGIN_SUPPORT=ON` (host services v6 / UI tunnel v5).
 In IPLUGIN mode initialize with the standard distimgui loader; `DistImGuiLua::Initialize()` then
-checks that the `lua` widget module is registered.
+checks that the `lua` widget module is registered. In `STATIC`/`SHARED` `Initialize()` registers
+the `lua` tunnel table idempotently and returns true; the wrapper functions call the linked
+`distimgui_lua::` engine directly (no tunnel serialization). `include/distimgui_lua/engine.hpp`
+is installed only for `STATIC`/`SHARED` and exposes the same direct `distimgui_lua::` functions for
+applications that want to use the engine API directly instead of the `DistImGuiLua::` wrapper.
 
 ## Core lifecycle
 
