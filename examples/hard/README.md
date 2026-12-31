@@ -34,9 +34,8 @@ Lua window and on the next frame `state.counter` and `state` show the new values
 ## Build, install, run
 
 Requires MinGW-w64 UCRT64 (Windows) or GCC/Clang (Linux), CMake 3.20+, Ninja. The project uses the
-enclosing `DistImGuiLua` source tree directly and sibling checkouts
-`../../../distributed_imgui` and `../../../DistImGuiColorTextEdit` when present; otherwise
-distimgui and DistImGuiColorTextEdit are downloaded through `FetchContent`.
+enclosing `DistImGuiLua` source tree directly. Distimgui and DistImGuiColorTextEdit are looked up as
+installed CMake packages first and otherwise downloaded from GitHub through `FetchContent`.
 
 ```powershell
 cd examples/hard
@@ -50,8 +49,7 @@ The default install prefix is `<DistImGuiLua>/exec/<Debug|Release>`; `cmake --in
 executable, `hard.lua`, all runtime/plugin DLLs and the missing MinGW/GLFW/FreeType runtime
 libraries into `bin`, so the application runs without changing `PATH`.
 
-On Linux the libclang path is passed through `-DDISTIMGUI_LIBCLANG=<directory with libclang.so>`;
-shared libraries are installed to `lib` and the executable to `bin` (RPATH `$ORIGIN/../lib`).
+Shared libraries are installed to `lib` and the executable to `bin` (RPATH `$ORIGIN/../lib`).
 
 Hidden automated check (40 frames: loading Lua and ColorTextEdit, drawing the script, debug
 snapshot, reload preserving the environment, disabling and re-enabling debugging):

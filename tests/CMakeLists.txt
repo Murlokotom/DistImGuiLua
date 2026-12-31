@@ -1,5 +1,3 @@
-find_package(Python3 COMPONENTS Interpreter)
-
 add_library(lua_test_plugin SHARED fixture/lua_test_plugin.cpp)
 target_compile_options(lua_test_plugin PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(lua_test_plugin PRIVATE

@@ -7,6 +7,8 @@ project(distimgui_lua_example_hard LANGUAGES C CXX)
 #   DistImGuiLua             - this repository; the Lua plugin (IPLUGIN), executes/debugs hard.lua
 #   DistImGuiColorTextEdit   - text editor widget plugin (IPLUGIN), edits hard.lua
 #
+# External projects are looked up as installed CMake packages first; when not installed they are
+# fetched from GitHub (standard FetchContent source overrides are still possible).
 # The default install prefix is <DistImGuiLua>/exec/<Debug|Release>; after `cmake --install` the bin
 # directory contains the executable, hard.lua, every runtime/plugin DLL and the missing
 # MinGW/GLFW/FreeType runtime DLLs, so the application runs without modifying PATH.
@@ -31,26 +33,8 @@ set(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT FALSE)
 if(NOT DEFINED CACHE_DIR)
     set(CACHE_DIR "${CMAKE_BINARY_DIR}/_vendor" CACHE PATH "Download cache for third-party source archives")
 endif()
-if(NOT DEFINED DISTIMGUI_LIBCLANG)
-    set(DISTIMGUI_LIBCLANG "C:/msys64/ucrt64/bin" CACHE PATH "libclang directory for gen_tunnel.py")
-endif()
-if(NOT DEFINED Python3_EXECUTABLE AND EXISTS "C:/msys64/ucrt64/bin/python3.14.exe")
-    set(Python3_EXECUTABLE "C:/msys64/ucrt64/bin/python3.14.exe" CACHE FILEPATH "Python with the libclang module")
-endif()
 
-# Fixed distimgui configuration: separated shared runtime + OpenGL3/GLFW + DX11/Win32 backend DLLs.
-set(SINGLE_SHARED OFF CACHE BOOL "" FORCE)
-set(SINGLE_STATIC OFF CACHE BOOL "" FORCE)
-set(SEPARATED_SHARED ON CACHE BOOL "" FORCE)
-set(BACKEND "OPENGL3_GLFW;DX11_WIN32" CACHE STRING "" FORCE)
-set(BACKEND_PLUGIN ON CACHE BOOL "" FORCE)
-set(FONT_PLUGIN OFF CACHE BOOL "" FORCE)
-set(IPLUGIN_SUPPORT ON CACHE BOOL "" FORCE)
-set(EXAMPLE OFF CACHE BOOL "" FORCE)
-set(DISTIMGUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(DISTIMGUI_ENABLE_INSTALL ON CACHE BOOL "" FORCE)
-
-# All fetched plugins are built in IPLUGIN mode only.
+# Plugin options used when dependencies are fetched from GitHub.
 set(STATIC OFF CACHE BOOL "" FORCE)
 set(SHARED OFF CACHE BOOL "" FORCE)
 set(IPLUGIN ON CACHE BOOL "" FORCE)
@@ -63,38 +47,52 @@ include(FetchContent)
 
 set(DISTIMGUI_GIT_REPOSITORY "https://github.com/Murlokotom/distimgui.git" CACHE STRING "distimgui repository URL")
 set(DISTIMGUI_GIT_TAG "main" CACHE STRING "distimgui git revision")
-if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_DISTIMGUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../distributed_imgui/include/dist/distimgui_module.h")
-    # Workspace checkout: use the sibling distimgui source tree as the FetchContent source.
-    set(FETCHCONTENT_SOURCE_DIR_DISTIMGUI "${CMAKE_CURRENT_SOURCE_DIR}/../../../distributed_imgui")
+find_package(DistImgui CONFIG QUIET)
+if(NOT TARGET DistImgui::runtime)
+    # Fixed distimgui configuration for the fetched source: separated shared runtime and two
+    # backend DLLs (OpenGL3/GLFW + DX11/Win32).
+    set(SINGLE_SHARED OFF CACHE BOOL "" FORCE)
+    set(SINGLE_STATIC OFF CACHE BOOL "" FORCE)
+    set(SEPARATED_SHARED ON CACHE BOOL "" FORCE)
+    set(BACKEND "OPENGL3_GLFW;DX11_WIN32" CACHE STRING "" FORCE)
+    set(BACKEND_PLUGIN ON CACHE BOOL "" FORCE)
+    set(FONT_PLUGIN OFF CACHE BOOL "" FORCE)
+    set(IPLUGIN_SUPPORT ON CACHE BOOL "" FORCE)
+    set(EXAMPLE OFF CACHE BOOL "" FORCE)
+    set(DISTIMGUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(DISTIMGUI_ENABLE_INSTALL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(DistImgui
+        GIT_REPOSITORY "${DISTIMGUI_GIT_REPOSITORY}"
+        GIT_TAG "${DISTIMGUI_GIT_TAG}")
+    FetchContent_MakeAvailable(DistImgui)
+    set(_distimgui_root "${distimgui_SOURCE_DIR}")
+    if(NOT _distimgui_root)
+        message(FATAL_ERROR "distimgui Lua hard example: cannot locate the fetched distimgui source directory")
+    endif()
+    set(DISTIMGUI_IN_TREE TRUE)
+    set(DISTIMGUI_INCLUDE_DIR "${_distimgui_root}/include")
+    set(DistImgui_INCLUDE_DIR "${DISTIMGUI_INCLUDE_DIR}")
+    set(DISTIMGUILUA_IMGUI_INCLUDE_DIR "${DISTIMGUI_IMGUI_DIR}" CACHE PATH "" FORCE)
+    set(DISTIMGUICT_IMGUI_INCLUDE_DIR "${DISTIMGUI_IMGUI_DIR}" CACHE PATH "" FORCE)
+    set(DistImgui_PACKING "SEPARATED_SHARED")
+    set(DistImgui_IPLUGIN_SUPPORT ON)
+    set(DistImgui_BACKEND_PLUGIN ON)
+    set(DistImgui_FONT_PLUGIN OFF)
+    set(DistImgui_INCLUDE_IMPLOT ON)
+    set(DistImgui_INCLUDE_IMPLOT3D ON)
+    set(DistImgui_CXX_STANDARD 20)
+    set(DistImgui_CXX_COMPILER_ID "${CMAKE_CXX_COMPILER_ID}")
+    set(DistImgui_CXX_COMPILER_VERSION "${CMAKE_CXX_COMPILER_VERSION}")
+    set(DistImgui_BACKENDS "OPENGL3_GLFW;DX11_WIN32")
+    set(DistImgui_PREFIX "${CMAKE_INSTALL_PREFIX}")
+else()
+    set(_distimgui_root "${DistImgui_PREFIX}")
+    set(DISTIMGUI_IN_TREE TRUE)
+    set(DISTIMGUI_INCLUDE_DIR "${DistImgui_INCLUDE_DIR}")
+    set(DISTIMGUI_IMGUI_DIR "${DISTIMGUI_INCLUDE_DIR}/third_party/imgui")
+    set(DISTIMGUILUA_IMGUI_INCLUDE_DIR "${DISTIMGUI_IMGUI_DIR}" CACHE PATH "" FORCE)
+    set(DISTIMGUICT_IMGUI_INCLUDE_DIR "${DISTIMGUI_IMGUI_DIR}" CACHE PATH "" FORCE)
 endif()
-FetchContent_Declare(DistImgui
-    GIT_REPOSITORY "${DISTIMGUI_GIT_REPOSITORY}"
-    GIT_TAG "${DISTIMGUI_GIT_TAG}")
-FetchContent_MakeAvailable(DistImgui)
-
-set(_distimgui_root "${distimgui_SOURCE_DIR}")
-if(NOT _distimgui_root)
-    message(FATAL_ERROR "distimgui Lua hard example: cannot locate the fetched distimgui source directory")
-endif()
-include("${_distimgui_root}/cmake/DistImguiRuntimeDeps.cmake")
-
-# In-tree metadata expected by the plugin repositories.
-set(DISTIMGUI_IN_TREE TRUE)
-set(DISTIMGUI_INCLUDE_DIR "${_distimgui_root}/include")
-set(DistImgui_INCLUDE_DIR "${DISTIMGUI_INCLUDE_DIR}")
-set(DISTIMGUILUA_IMGUI_INCLUDE_DIR "${DISTIMGUI_IMGUI_DIR}" CACHE PATH "" FORCE)
-set(DISTIMGUICT_IMGUI_INCLUDE_DIR "${DISTIMGUI_IMGUI_DIR}" CACHE PATH "" FORCE)
-set(DistImgui_PACKING "SEPARATED_SHARED")
-set(DistImgui_IPLUGIN_SUPPORT ON)
-set(DistImgui_BACKEND_PLUGIN ON)
-set(DistImgui_FONT_PLUGIN OFF)
-set(DistImgui_INCLUDE_IMPLOT ON)
-set(DistImgui_INCLUDE_IMPLOT3D ON)
-set(DistImgui_CXX_STANDARD 20)
-set(DistImgui_CXX_COMPILER_ID "${CMAKE_CXX_COMPILER_ID}")
-set(DistImgui_CXX_COMPILER_VERSION "${CMAKE_CXX_COMPILER_VERSION}")
-set(DistImgui_BACKENDS "OPENGL3_GLFW;DX11_WIN32")
-set(DistImgui_PREFIX "${CMAKE_INSTALL_PREFIX}")
 
 # This example lives inside the DistImGuiLua repository: use the enclosing source tree directly.
 set(_distimguilua_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
@@ -104,19 +102,27 @@ set(distimguilua_SOURCE_DIR "${_distimguilua_root}")
 
 set(DISTIMGUICT_GIT_REPOSITORY "https://github.com/Murlokotom/DistImGuiColorTextEdit.git" CACHE STRING "DistImGuiColorTextEdit repository URL")
 set(DISTIMGUICT_GIT_TAG "main" CACHE STRING "DistImGuiColorTextEdit git revision")
-if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_DISTIMGUICOLORTEXTEDIT AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../DistImGuiColorTextEdit/CMakeLists.txt")
-    set(FETCHCONTENT_SOURCE_DIR_DISTIMGUICOLORTEXTEDIT "${CMAKE_CURRENT_SOURCE_DIR}/../../../DistImGuiColorTextEdit")
+find_package(DistImGuiColorTextEdit CONFIG QUIET)
+if(TARGET DistImGuiColorTextEdit::plugin_iplugin)
+    set(_colortextedit_target DistImGuiColorTextEdit::plugin_iplugin)
+    set(_colortextedit_include "${DistImGuiColorTextEdit_INCLUDE_DIR}")
+elseif(TARGET distimgui_colortextedit_iplugin)
+    set(_colortextedit_target distimgui_colortextedit_iplugin)
+    set(_colortextedit_include "${DistImGuiColorTextEdit_SOURCE_DIR}/include")
+else()
+    FetchContent_Declare(DistImGuiColorTextEdit
+        GIT_REPOSITORY "${DISTIMGUICT_GIT_REPOSITORY}"
+        GIT_TAG "${DISTIMGUICT_GIT_TAG}")
+    FetchContent_MakeAvailable(DistImGuiColorTextEdit)
+    set(_colortextedit_target distimgui_colortextedit_iplugin)
+    set(_colortextedit_include "${DistImGuiColorTextEdit_SOURCE_DIR}/include")
 endif()
-FetchContent_Declare(DistImGuiColorTextEdit
-    GIT_REPOSITORY "${DISTIMGUICT_GIT_REPOSITORY}"
-    GIT_TAG "${DISTIMGUICT_GIT_TAG}")
-FetchContent_MakeAvailable(DistImGuiColorTextEdit)
 
 add_executable(distimgui_lua_example_hard main.cpp)
 target_compile_definitions(distimgui_lua_example_hard PRIVATE DISTIMGUILUA_IPLUGIN=1 DISTIMGUICOLORTEXTEDIT_IPLUGIN=1)
 target_include_directories(distimgui_lua_example_hard PRIVATE
     "${distimguilua_SOURCE_DIR}/include"
-    "${DistImGuiColorTextEdit_SOURCE_DIR}/include")
+    "${_colortextedit_include}")
 target_compile_options(distimgui_lua_example_hard PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(distimgui_lua_example_hard PRIVATE
     DistImgui::runtime
@@ -126,16 +132,17 @@ target_link_libraries(distimgui_lua_example_hard PRIVATE
     DistImgui::dist_imgui_host_services
     DistImgui::dist_imgui_widget_tunnel
     DistImgui::dist_imgui_abi)
-foreach(_backend IN ITEMS backend_opengl3_glfw backend_dx11_win32)
-    if(TARGET DistImgui::${_backend})
-        target_link_libraries(distimgui_lua_example_hard PRIVATE DistImgui::${_backend})
-    elseif(TARGET ${_backend})
-        target_link_libraries(distimgui_lua_example_hard PRIVATE ${_backend})
+foreach(_backend IN LISTS DistImgui_BACKENDS)
+    string(TOLOWER "${_backend}" _lower)
+    if(TARGET DistImgui::imgui_display_${_lower})
+        target_link_libraries(distimgui_lua_example_hard PRIVATE DistImgui::imgui_display_${_lower})
+    elseif(TARGET DistImgui::backend_${_lower})
+        target_link_libraries(distimgui_lua_example_hard PRIVATE DistImgui::backend_${_lower})
     endif()
 endforeach()
 add_dependencies(distimgui_lua_example_hard
     distimgui_lua_iplugin
-    distimgui_colortextedit_iplugin)
+    ${_colortextedit_target})
 
 function(_example_copy_if_shared target dependency)
     if(NOT TARGET ${dependency})
@@ -154,11 +161,17 @@ foreach(_dep IN ITEMS
         DistImgui::imgui_fonts_freetype
         DistImgui::implot
         DistImgui::implot3d
-        DistImgui::backend_opengl3_glfw
-        DistImgui::backend_dx11_win32
         distimgui_lua_iplugin
-        distimgui_colortextedit_iplugin)
+        ${_colortextedit_target})
     _example_copy_if_shared(distimgui_lua_example_hard ${_dep})
+endforeach()
+foreach(_backend IN LISTS DistImgui_BACKENDS)
+    string(TOLOWER "${_backend}" _lower)
+    if(TARGET DistImgui::backend_${_lower})
+        _example_copy_if_shared(distimgui_lua_example_hard DistImgui::backend_${_lower})
+    elseif(TARGET DistImgui::imgui_display_${_lower})
+        _example_copy_if_shared(distimgui_lua_example_hard DistImgui::imgui_display_${_lower})
+    endif()
 endforeach()
 add_custom_command(TARGET distimgui_lua_example_hard POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/hard.lua" "$<TARGET_FILE_DIR:distimgui_lua_example_hard>"
@@ -169,4 +182,7 @@ if(UNIX)
 endif()
 install(TARGETS distimgui_lua_example_hard RUNTIME DESTINATION bin)
 install(FILES hard.lua DESTINATION bin)
-distimgui_install_runtime_dependencies(bin)
+if(_distimgui_root AND EXISTS "${_distimgui_root}/cmake/DistImguiRuntimeDeps.cmake")
+    include("${_distimgui_root}/cmake/DistImguiRuntimeDeps.cmake")
+    distimgui_install_runtime_dependencies(bin)
+endif()
