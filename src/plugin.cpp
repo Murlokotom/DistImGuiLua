@@ -686,7 +686,7 @@ int32_t PluginInit(const distimgui_host_services* host, void** out_state, const 
     {
         if (out_reason != nullptr)
         {
-            *out_reason = "DistImGuiLua requires host services v6 with UI tunnel v5";
+            *out_reason = "DistImGuiLua requires host services v6 with UI tunnel v6";
         }
         return DISTIMGUI_PLUGIN_UNSUPPORTED;
     }

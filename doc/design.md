@@ -16,16 +16,14 @@ allocator limit global, while script globals stay isolated.
 
 ## Extensions to distimgui
 
-- **Host services v6** (`host/distimgui_host.h`): appends the module host callbacks
+- **Host services** (`host/distimgui_host.h`): the plugin declares host services range 6..6
+  (current host services v7 is append-only compatible) and uses the module host callbacks
   `plugin_open`, `plugin_close`, `plugin_module_id`, `plugin_manifest`, `plugin_call`,
-  `plugin_describe`. The host implementation wraps `dist_imgui_loader` and the host widget
-  tunnel; older v5 plugins remain compatible because the table is append-only and the plugin
-  loader accepts plugins whose declared service range starts at v5.
-- **UI tunnel v5** (`host/distimgui_ui_tunnel.h`): appends the basic ImGui operations needed for
-  Lua parity: sliders, array inputs, progress/radio, main/context menu bars, tree nodes, table
-  setup/column helpers, list boxes, style/layout helpers and plots. Existing v4 widget plugins
-  continue to pass because they check `ui->version < DISTIMGUI_UI_TUNNEL_VERSION` with their
-  compile-time version.
+  `plugin_describe`. The host implementation wraps `dist_imgui_loader` and the host widget tunnel.
+- **UI tunnel** (`host/distimgui_ui_tunnel.h`): the plugin requires UI tunnel version 6 and uses the
+  operations needed for Lua parity: basic Dear ImGui operations plus sliders, array inputs,
+  progress/radio, main/context menu bars, tree nodes, table setup/column helpers, list boxes,
+  style/layout helpers and plots.
 
 ## ImGui binding
 
@@ -71,5 +69,5 @@ script's native-module permission. The plugin manifest is parsed by the header-o
 `distimgui_manifest.hpp`; each manifest widget becomes a Lua function on
 `distimgui.modules[handle]`, with Lua values converted to `distimgui_arg` slots. In direct modes
 the plugin is opened with `dist_imgui_loader` and called through `distimgui_tunnel_dispatch`; in
-IPLUGIN mode the same operations go through host services v6. Unloading marks the module dead so
+IPLUGIN mode the same operations go through the host services table. Unloading marks the module dead so
 existing Lua closures fail cleanly, and releases the plugin handle.

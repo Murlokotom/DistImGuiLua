@@ -10,3 +10,11 @@ IPLUGIN executable loads `libdistimgui_lua_iplugin` beside the executable, or th
 `argv[1]`.
 
 The harder example, including the Lua script editor and debugger, lives in `examples/hard`.
+
+## Acknowledgements
+
+- [DistImGuiLua](https://github.com/Murlokotom/DistImGuiLua) — the Lua plugin this example belongs to.
+- [distimgui](https://github.com/Murlokotom/distimgui) — the host runtime and helper library used
+  by this example.
+- [LuaJIT](https://github.com/LuaJIT/LuaJIT) — the Lua runtime embedded by DistImGuiLua.
+- [Dear ImGui](https://github.com/ocornut/imgui) — the UI library used by the host and Lua bindings.

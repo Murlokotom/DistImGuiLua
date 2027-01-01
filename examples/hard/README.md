@@ -100,3 +100,13 @@ CMakeLists.txt   FetchContent build of DistImgui + enclosing DistImGuiLua + Dist
 main.cpp         host: Runner, plugin loading, main window and debugger window
 hard.lua         editable and debuggable Lua script (counter window)
 ```
+
+## Acknowledgements
+
+- [DistImGuiLua](https://github.com/Murlokotom/DistImGuiLua) — the Lua plugin this example belongs to.
+- [DistImGuiColorTextEdit](https://github.com/Murlokotom/DistImGuiColorTextEdit) — the script editor
+  plugin used by the debugger window.
+- [distimgui](https://github.com/Murlokotom/distimgui) — the host runtime, plugin loader and helper
+  library used by this example.
+- [LuaJIT](https://github.com/LuaJIT/LuaJIT) — the Lua runtime embedded by DistImGuiLua.
+- [Dear ImGui](https://github.com/ocornut/imgui) — the UI library used by the host and plugins.

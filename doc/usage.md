@@ -8,7 +8,10 @@
 | Shared | `DISTIMGUILUA_SHARED` | `DistImGuiLua::plugin_shared` |
 | Isolated | `DISTIMGUILUA_IPLUGIN` (default) | `DistImGuiLua::plugin_iplugin` |
 
-The host must be built with `DistImgui_IPLUGIN_SUPPORT=ON` (host services v6 / UI tunnel v5).
+The host must be built with `DistImgui_IPLUGIN_SUPPORT=ON`. The plugin declares host services range
+6..6 (current host services v7 is append-only compatible) and requires UI tunnel v6. Upstream
+LuaJIT documentation: [README](https://github.com/LuaJIT/LuaJIT/blob/v2.1/README) and
+[docs](https://github.com/LuaJIT/LuaJIT/tree/v2.1/doc).
 In IPLUGIN mode initialize with the standard distimgui loader; `DistImGuiLua::Initialize()` then
 checks that the `lua` widget module is registered. In `STATIC`/`SHARED` `Initialize()` registers
 the `lua` tunnel table idempotently and returns true; the wrapper functions call the linked
@@ -94,19 +97,19 @@ if (DistImGuiLua::ScriptGetDebugSnapshot("main", &snap) && snap.valid)
 - `ScriptDebugSnapshot` is `{ valid, line, frame, hit_count, error, values }`; `line` is the original
   debug line, `frame` is the execution counter of the script (persists across recompiles).
 - `ScriptSetDebug` and `ScriptReloadFileDebug` recompile the script in its **existing environment**:
-  globals such as `usertest_state`, Lua module caches, and native modules loaded into the script are
-  preserved. `LoadStringDebug`/`LoadFileDebug` create/replace a script like `LoadString`/`LoadFile`.
+  globals such as `hard_state` in the hard example, Lua module caches, and native modules loaded
+  into the script are preserved. `LoadStringDebug`/`LoadFileDebug` create/replace a script like `LoadString`/`LoadFile`.
 - Disabling debug (`ScriptSetDebug(id, false, 0, "")`) recompiles the clean source and clears the
   snapshot.
 - All functions are also exposed through the `lua` widget tunnel for IPLUGIN hosts
   (`LoadStringDebug`, `LoadFileDebug`, `ScriptSetDebug`, `ScriptReloadFileDebug`,
   `ScriptGetDebugSnapshot` with a `buf` output).
 
-The standalone `usertest` project (workspace root) demonstrates the feature: its debugger window edits
-`usertest.lua` with `DistImGuiColorTextEdit`, sets the debug line, edits up to three watched variables, saves or
-applies the script, highlights the debug line with a ColorTextEdit marker, and displays the
-captured values. `Apply & reload` writes the editor text and calls `ScriptReloadFileDebug` so the
-Lua environment and loaded native modules survive the reload.
+The standalone `examples/hard` project in this repository demonstrates the feature: its debugger
+window edits `hard.lua` with `DistImGuiColorTextEdit`, sets the debug line, edits up to three
+watched variables, saves or applies the script, highlights the debug line with a ColorTextEdit
+marker, and displays the captured values. `Apply & reload` writes the editor text and calls
+`ScriptReloadFileDebug` so the Lua environment and loaded native modules survive the reload.
 
 ## Global configuration
 
@@ -193,7 +196,7 @@ names (`imgui.WindowFlags_NoTitleBar` and `imgui.ImGuiWindowFlags_NoTitleBar`).
 
 `tests/smoke` is built in all three modes and covers loading, per-frame ImGui calls including
 tables, sandbox library restrictions, path/symlink/bytecode policy, per-script permissions,
-memory/time limits, Lua module loading, native module loading through host services v6, debug
+memory/time limits, Lua module loading, native module loading through the host services bridge, debug
 instrumentation/snapshots (including environment-preserving recompile and error mapping), and
 script unload. `examples/simple` is a minimal Runner application using the platform-default
 backend (IPLUGIN mode takes the plugin DLL path as its argument).
