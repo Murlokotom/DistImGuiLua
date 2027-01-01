@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DistImGuiLua VERSION 2.1.0 LANGUAGES C CXX)
+project(DistImGuiLua VERSION 2.1.0.01 LANGUAGES C CXX)
 
 # DistImGuiLua: sandboxed Lua scripts for distimgui.
 #
